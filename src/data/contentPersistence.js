@@ -292,7 +292,7 @@ export async function syncWithMongo() {
       localStorage.setItem(CERT_KEY, JSON.stringify(certRes.value));
       changed = true;
     }
-    if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value) && leadsRes.value.length > 0) {
+    if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
       localStorage.setItem('gv_admin_leads', JSON.stringify(leadsRes.value));
       changed = true;
     }
@@ -967,6 +967,7 @@ export function saveStoredSkillTestResult(result) {
       };
       const updatedLeads = [newLead, ...leads];
       localStorage.setItem('gv_admin_leads', JSON.stringify(updatedLeads));
+      notifyContentUpdate('leads');
       fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

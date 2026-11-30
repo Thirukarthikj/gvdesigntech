@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { contactStyles as L } from '../data/styles.js';
 import { syncToFirestore } from '../services/firebase.js';
-import { saveStoredInternshipApplicant, getStoredSiteConfig, subscribeToContentUpdates, initialSiteConfig } from '../data/contentPersistence.js';
+import { saveStoredInternshipApplicant, getStoredSiteConfig, subscribeToContentUpdates, initialSiteConfig, notifyContentUpdate } from '../data/contentPersistence.js';
 
 export default function ContactUs() {
   const [siteConfig, setSiteConfig] = useState(() => getStoredSiteConfig());
@@ -63,6 +63,12 @@ export default function ContactUs() {
       };
       const updated = [newLead, ...existing];
       localStorage.setItem('gv_admin_leads', JSON.stringify(updated));
+      notifyContentUpdate('leads');
+      fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newLead)
+      }).catch(() => {});
       syncToFirestore('leads', updated);
 
       // If applying for an internship, also store in the Internship Applicants Pipeline

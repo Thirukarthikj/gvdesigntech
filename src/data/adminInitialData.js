@@ -226,15 +226,18 @@ export function getStoredLeads() {
       localStorage.setItem(LEADS_KEY, JSON.stringify(initialAdminLeads));
       return initialAdminLeads;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : initialAdminLeads;
   } catch {
     return initialAdminLeads;
   }
 }
 
 export function saveStoredLeads(leads) {
+  const cleanLeads = Array.isArray(leads) ? leads : [];
   try {
-    localStorage.setItem(LEADS_KEY, JSON.stringify(leads));
+    localStorage.setItem(LEADS_KEY, JSON.stringify(cleanLeads));
+    notifyContentUpdate('leads');
   } catch (err) {
     console.error('Failed to save leads', err);
   }
@@ -242,9 +245,12 @@ export function saveStoredLeads(leads) {
     fetch('/api/leads/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(leads)
+      body: JSON.stringify(cleanLeads)
     }).catch(e => console.warn('MongoDB Leads sync:', e.message));
   } catch (e) {}
+  try {
+    syncToFirestore('leads', cleanLeads);
+  } catch {}
 }
 
 export function getStoredBatches() {

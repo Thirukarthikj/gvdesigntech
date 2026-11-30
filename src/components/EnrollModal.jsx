@@ -6,7 +6,8 @@ import {
   getStoredCourses,
   getStoredInternshipPrograms,
   saveStoredInternshipApplicant,
-  subscribeToContentUpdates
+  subscribeToContentUpdates,
+  notifyContentUpdate
 } from '../data/contentPersistence.js';
 
 export const STANDARD_DISCIPLINES = [
@@ -157,7 +158,9 @@ export default function EnrollModal({ isOpen, onClose, initialProgram = '' }) {
 
       const resolvedDesc = (matchedCourse && matchedCourse.desc) ? matchedCourse.desc : cardDesc;
 
-      const inferredDept = inferDepartment(resolvedTitle);
+      const inferredDept = (matchedCourse && matchedCourse.department)
+        ? matchedCourse.department
+        : inferDepartment(resolvedTitle);
 
       let defaultMessage = resolvedTitle ? `Interested in enrolling for ${resolvedTitle}` : '';
       if (resolvedTools.length > 0) {
@@ -203,7 +206,7 @@ export default function EnrollModal({ isOpen, onClose, initialProgram = '' }) {
                 program: exactTitle,
                 courseName: exactTitle,
                 courseId: exactId,
-                department: prev.department || inferDepartment(exactTitle),
+                department: prev.department || dbCourse.department || inferDepartment(exactTitle),
                 message: prev.message && !prev.message.startsWith('Interested in enrolling for')
                   ? prev.message
                   : dynamicMsg
@@ -256,7 +259,7 @@ export default function EnrollModal({ isOpen, onClose, initialProgram = '' }) {
 
     const cId = matched ? (matched.id || matched._id || '') : '';
     const cTitle = matched ? (matched.title || matched.department) : selectedVal;
-    const inferred = inferDepartment(cTitle);
+    const inferred = (matched && matched.department) ? matched.department : inferDepartment(cTitle);
 
     setFormData(prev => ({
       ...prev,
@@ -320,6 +323,7 @@ export default function EnrollModal({ isOpen, onClose, initialProgram = '' }) {
       };
       const updated = [newLead, ...existing];
       localStorage.setItem('gv_admin_leads', JSON.stringify(updated));
+      notifyContentUpdate('leads');
       fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

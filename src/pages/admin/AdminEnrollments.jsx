@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getStoredLeads, saveStoredLeads } from '../../data/adminInitialData.js';
+import { subscribeToContentUpdates } from '../../data/contentPersistence.js';
 
 export default function AdminEnrollments() {
   const [leads, setLeads] = useState([]);
@@ -8,6 +9,7 @@ export default function AdminEnrollments() {
   const [programFilter, setProgramFilter] = useState('all');
   const [selectedLead, setSelectedLead] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const hasMutatedRef = useRef(false);
 
   // New lead form state
   const [newLeadForm, setNewLeadForm] = useState({
@@ -20,10 +22,31 @@ export default function AdminEnrollments() {
   });
 
   useEffect(() => {
+    let active = true;
     setLeads(getStoredLeads());
+
+    fetch('/api/leads')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (active && !hasMutatedRef.current && Array.isArray(data)) {
+          setLeads(data);
+          localStorage.setItem('gv_admin_leads', JSON.stringify(data));
+        }
+      })
+      .catch(() => {});
+
+    const unsub = subscribeToContentUpdates(() => {
+      if (active) setLeads(getStoredLeads());
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleStatusChange = (id, newStatus) => {
+    hasMutatedRef.current = true;
     const updated = leads.map((l) => (l.id === id ? { ...l, status: newStatus } : l));
     setLeads(updated);
     saveStoredLeads(updated);
@@ -31,6 +54,7 @@ export default function AdminEnrollments() {
 
   const handleDeleteLead = (id) => {
     if (window.confirm('Are you sure you want to remove this student inquiry?')) {
+      hasMutatedRef.current = true;
       const updated = leads.filter((l) => l.id !== id);
       setLeads(updated);
       saveStoredLeads(updated);
@@ -45,6 +69,7 @@ export default function AdminEnrollments() {
       return;
     }
 
+    hasMutatedRef.current = true;
     const created = {
       id: 'lead-' + Date.now(),
       name: newLeadForm.name.trim(),

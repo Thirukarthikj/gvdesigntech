@@ -22,7 +22,7 @@ export default function AdminDashboard() {
 
     // 2. Fetch fresh data from MongoDB endpoints
     fetch('/api/mous')
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (Array.isArray(data)) {
           setMous(data);
@@ -32,7 +32,7 @@ export default function AdminDashboard() {
       .catch(() => {});
 
     fetch('/api/courses')
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (Array.isArray(data)) {
           setCourses(data);
@@ -42,7 +42,7 @@ export default function AdminDashboard() {
       .catch(() => {});
 
     fetch('/api/leads')
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (Array.isArray(data)) {
           setLeads(data);
@@ -62,21 +62,34 @@ export default function AdminDashboard() {
     return () => unsub();
   }, []);
 
-  const totalLeads = leads.length;
-  const enrolledCount = leads.filter(l => l.status === 'Enrolled').length;
-  const newLeadsCount = leads.filter(l => l.status === 'New').length;
-  const totalCourses = courses.length;
-  const totalPartners = mous.length;
+  const safeLeads = Array.isArray(leads) ? leads : [];
+  const totalLeads = safeLeads.length;
+  const enrolledCount = safeLeads.filter(l => l?.status === 'Enrolled').length;
+  const newLeadsCount = safeLeads.filter(l => l?.status === 'New').length;
+  const totalCourses = Array.isArray(courses) ? courses.length : 0;
+  const totalPartners = Array.isArray(mous) ? mous.length : 0;
 
-  const departmentCounts = {
-    'Mechanical & Auto': leads.filter(l => l.program.toLowerCase().includes('mech')).length || 4,
-    'Civil & BIM': leads.filter(l => l.program.toLowerCase().includes('civil')).length || 3,
-    'CNC Machining': leads.filter(l => l.program.toLowerCase().includes('cnc')).length || 2,
-    'Computer Science': leads.filter(l => l.program.toLowerCase().includes('computer') || l.program.toLowerCase().includes('data')).length || 3,
-    'EEE & Automation': leads.filter(l => l.program.toLowerCase().includes('eee')).length || 2,
-    'ECE & IoT': leads.filter(l => l.program.toLowerCase().includes('ece')).length || 2,
-    'Piping Engineering': leads.filter(l => l.program.toLowerCase().includes('pip')).length || 3
+  const DEPARTMENT_MATCHERS = [
+    ['Mechanical & Auto', ['mech', 'automobile']],
+    ['Civil & BIM', ['civil', 'bim']],
+    ['CNC Machining', ['cnc']],
+    ['Computer Science', ['computer', 'data', 'full stack', 'software']],
+    ['EEE & Automation', ['eee', 'electrical']],
+    ['ECE & IoT', ['ece', 'embedded', 'iot']],
+    ['Piping Engineering', ['pip']]
+  ];
+
+  const matchLeadDepartment = (lead, keywords) => {
+    const text = `${lead?.program || ''} ${lead?.courseName || ''} ${lead?.department || ''}`.toLowerCase();
+    return keywords.some(kw => text.includes(kw));
   };
+
+  const departmentCounts = Object.fromEntries(
+    DEPARTMENT_MATCHERS.map(([dept, keywords]) => [
+      dept,
+      safeLeads.filter(l => matchLeadDepartment(l, keywords)).length
+    ])
+  );
 
   const maxCount = Math.max(...Object.values(departmentCounts), 1);
 
@@ -159,7 +172,7 @@ export default function AdminDashboard() {
                 <div key={dept}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '5px' }}>
                     <span style={{ color: '#e2e8f0', fontWeight: '600' }}>{dept}</span>
-                    <span style={{ color: '#c084fc', fontWeight: '700' }}>{count} Inquiries</span>
+                    <span style={{ color: '#c084fc', fontWeight: '700' }}>{count} {count === 1 ? 'Inquiry' : 'Inquiries'}</span>
                   </div>
                   <div style={{ height: '8px', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '999px', overflow: 'hidden' }}>
                     <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #8b5cf6, #d946ef)', borderRadius: '999px', transition: 'width 0.5s ease' }}></div>
@@ -290,22 +303,33 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {leads.slice(0, 5).map((l) => (
-                  <tr key={l.id}>
-                    <td style={{ fontWeight: '600', color: '#fff' }}>{l.name}</td>
-                    <td>
-                      <span style={{ color: '#c084fc', fontWeight: '600' }}>{l.program}</span>
-                    </td>
-                    <td style={{ color: '#94a3b8' }}>{l.college || 'Direct Inquiry'}</td>
-                    <td>{l.phone}</td>
-                    <td style={{ color: '#94a3b8', fontSize: '13px' }}>{l.date}</td>
-                    <td>
-                      <span className={`admin-badge admin-badge-${l.status.toLowerCase()}`}>
-                        {l.status}
-                      </span>
+                {safeLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '28px', color: '#94a3b8' }}>
+                      No student inquiries recorded yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  safeLeads.slice(0, 5).map((l) => {
+                    const status = l.status || 'New';
+                    return (
+                      <tr key={l.id}>
+                        <td style={{ fontWeight: '600', color: '#fff' }}>{l.name}</td>
+                        <td>
+                          <span style={{ color: '#c084fc', fontWeight: '600' }}>{l.courseName || l.program}</span>
+                        </td>
+                        <td style={{ color: '#94a3b8' }}>{l.college || 'Direct Inquiry'}</td>
+                        <td>{l.phone}</td>
+                        <td style={{ color: '#94a3b8', fontSize: '13px' }}>{l.date}</td>
+                        <td>
+                          <span className={`admin-badge admin-badge-${status.toLowerCase()}`}>
+                            {status}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -313,35 +337,44 @@ export default function AdminDashboard() {
 
         {/* Mobile Vertical Cards (Top to Bottom Scroll) */}
         <div className="admin-cards-mobile">
-          {leads.slice(0, 5).map((l) => (
-            <div key={l.id} className="admin-mobile-data-card">
-              <div className="admin-mobile-card-header">
-                <div>
-                  <h4 className="admin-mobile-card-title">{l.name}</h4>
-                  <div className="admin-mobile-card-subtitle">{l.college || 'Direct Inquiry'}</div>
-                </div>
-                <span className={`admin-badge admin-badge-${l.status.toLowerCase()}`}>
-                  {l.status}
-                </span>
-              </div>
-              <div className="admin-mobile-card-body">
-                <div className="admin-mobile-card-item">
-                  <span>🎓</span>
-                  <span style={{ color: '#c084fc', fontWeight: '600' }}>{l.program}</span>
-                </div>
-                <div className="admin-mobile-card-item">
-                  <span>📞</span>
-                  <a href={`tel:${l.phone}`} style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace' }}>
-                    {l.phone}
-                  </a>
-                </div>
-                <div className="admin-mobile-card-item" style={{ fontSize: '12px', color: '#94a3b8' }}>
-                  <span>📅</span>
-                  <span>Received: {l.date}</span>
-                </div>
-              </div>
+          {safeLeads.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '28px', color: '#94a3b8', background: 'rgba(5, 5, 18, 0.6)', borderRadius: '12px' }}>
+              No student inquiries recorded yet.
             </div>
-          ))}
+          ) : (
+            safeLeads.slice(0, 5).map((l) => {
+              const status = l.status || 'New';
+              return (
+                <div key={l.id} className="admin-mobile-data-card">
+                  <div className="admin-mobile-card-header">
+                    <div>
+                      <h4 className="admin-mobile-card-title">{l.name}</h4>
+                      <div className="admin-mobile-card-subtitle">{l.college || 'Direct Inquiry'}</div>
+                    </div>
+                    <span className={`admin-badge admin-badge-${status.toLowerCase()}`}>
+                      {status}
+                    </span>
+                  </div>
+                  <div className="admin-mobile-card-body">
+                    <div className="admin-mobile-card-item">
+                      <span>🎓</span>
+                      <span style={{ color: '#c084fc', fontWeight: '600' }}>{l.courseName || l.program}</span>
+                    </div>
+                    <div className="admin-mobile-card-item">
+                      <span>📞</span>
+                      <a href={`tel:${l.phone}`} style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace' }}>
+                        {l.phone}
+                      </a>
+                    </div>
+                    <div className="admin-mobile-card-item" style={{ fontSize: '12px', color: '#94a3b8' }}>
+                      <span>📅</span>
+                      <span>Received: {l.date}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
