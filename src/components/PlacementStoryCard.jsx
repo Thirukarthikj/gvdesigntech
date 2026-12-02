@@ -1,6 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './PlacementStoryCard.css';
 
+function normalizeQuote(quote) {
+  return String(quote || '').trim().replace(/^["“]+|["”]+$/g, '');
+}
+
+function getInitials(name = '') {
+  return String(name)
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'GV';
+}
+
 /**
  * Renders a placement photo inside an aspect-locked container with a blurred
  * ambient backdrop and uncropped foreground framing so portraits and wide
@@ -10,6 +23,7 @@ export function PlacementStoryImage({
   src,
   alt,
   fallbackSrc,
+  fallbackContent = null,
   aspectRatio = '4 / 3',
   height,
   borderRadius = '14px',
@@ -25,7 +39,7 @@ export function PlacementStoryImage({
     setFailed(false);
   }, [src]);
 
-  if (!currentSrc || failed) return null;
+  if (!currentSrc || failed) return fallbackContent;
 
   const handleError = () => {
     if (fallbackSrc && currentSrc !== fallbackSrc) {
@@ -87,13 +101,13 @@ export function PlacementStoryImage({
 }
 
 /**
- * Public-facing student placement story card with bounded layout and
+ * Desktop student placement story card with bounded layout and
  * uncropped portrait support.
  */
 export default function PlacementStoryCard({ story, compact = false }) {
   if (!story) return null;
 
-  const cleanQuote = String(story.quote || '').trim().replace(/^["“]+|["”]+$/g, '');
+  const cleanQuote = normalizeQuote(story.quote);
 
   return (
     <div
@@ -177,14 +191,14 @@ export default function PlacementStoryCard({ story, compact = false }) {
 }
 
 /**
- * Displays placement stories as a responsive centered grid on desktop and as an
- * auto-scrolling horizontal carousel (matching Recent Activities) on mobile.
+ * Displays placement stories as a responsive centered grid on desktop and as a
+ * cosmic Recent-Activities-style animated showcase carousel on mobile.
  */
 export function PlacementStoriesShowcase({ stories = [], compact = false }) {
   const list = Array.isArray(stories) ? stories.filter(Boolean) : [];
   const total = list.length;
 
-  // For seamless continuous loop when total > 1: [lastClone, ...list, firstClone]
+  // Seamless continuous loop when total > 1: [lastClone, ...list, firstClone]
   const [trackIndex, setTrackIndex] = useState(total > 1 ? 1 : 0);
   const [transitionEnabled, setTransitionEnabled] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
@@ -235,6 +249,7 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
   const slides = total > 1 ? [list[total - 1], ...list, list[0]] : list;
   const activeDot = total > 1 ? (trackIndex - 1 + total) % total : 0;
   const activeStory = list[activeDot] || list[0];
+  const activeQuote = normalizeQuote(activeStory.quote);
 
   const handleTransitionEnd = (e) => {
     if (e.target !== e.currentTarget || total <= 1) return;
@@ -294,8 +309,12 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
         ))}
       </div>
 
-      {/* Mobile Scroll-Animated Carousel (matches Recent Activities) */}
+      {/* Mobile Showcase Card (matches Recent Activities modal design & scroll animation) */}
       <div className="gv-placement-mobile-carousel">
+        <h3 className="gv-placement-heading">
+          STUDENT <span className="gv-placement-heading-accent">PLACEMENTS</span>
+        </h3>
+
         <div
           className="gv-placement-stage"
           onTouchStart={handleTouchStart}
@@ -314,7 +333,22 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
                   key={`${story.id || 'story'}-${idx}`}
                   className={`gv-placement-slide ${isActive ? 'gv-placement-slide-active' : 'gv-placement-slide-inactive'}`}
                 >
-                  <PlacementStoryCard story={story} compact={compact} />
+                  <div className="gv-placement-photo-frame">
+                    <div className="gv-placement-photo-inner">
+                      {story.image ? (
+                        <PlacementStoryImage
+                          src={story.image}
+                          alt={story.name}
+                          aspectRatio="1 / 1"
+                          borderRadius="17px"
+                          border="none"
+                          fallbackContent={<span className="gv-placement-photo-initials">{getInitials(story.name)}</span>}
+                        />
+                      ) : (
+                        <span className="gv-placement-photo-initials">{getInitials(story.name)}</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })}
@@ -324,7 +358,7 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
             <>
               <button
                 type="button"
-                className={`gv-placement-nav gv-placement-nav-prev ${!activeStory?.image ? 'gv-placement-nav-centered' : ''}`}
+                className="gv-placement-nav gv-placement-nav-prev"
                 onClick={goPrev}
                 aria-label="Previous Placed Student"
               >
@@ -332,7 +366,7 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
               </button>
               <button
                 type="button"
-                className={`gv-placement-nav gv-placement-nav-next ${!activeStory?.image ? 'gv-placement-nav-centered' : ''}`}
+                className="gv-placement-nav gv-placement-nav-next"
                 onClick={goNext}
                 aria-label="Next Placed Student"
               >
@@ -342,6 +376,7 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
           )}
         </div>
 
+        {/* Pagination Pill Dots */}
         <div className="gv-placement-dots">
           {list.map((story, idx) => (
             <button
@@ -352,6 +387,22 @@ export function PlacementStoriesShowcase({ stories = [], compact = false }) {
               aria-label={`View placed student ${idx + 1}`}
             />
           ))}
+        </div>
+
+        {/* Centered Student Placement Details */}
+        <div key={activeStory.id || activeDot} className="gv-placement-content">
+          <h4 className="gv-placement-student-name">{activeStory.name}</h4>
+          {activeStory.role && (
+            <div className="gv-placement-student-role">{activeStory.role}</div>
+          )}
+          {activeQuote && (
+            <p className="gv-placement-student-quote">"{activeQuote}"</p>
+          )}
+          <div className="gv-placement-meta">
+            {activeStory.pkg && <span>💼 Package: {activeStory.pkg}</span>}
+            {activeStory.pkg && <span className="gv-placement-meta-sep" aria-hidden="true"></span>}
+            <span>📍 Verified Placement</span>
+          </div>
         </div>
       </div>
     </>
