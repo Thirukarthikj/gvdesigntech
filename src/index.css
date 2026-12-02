@@ -1888,6 +1888,13 @@ select option:disabled {
   background-color: #070a18 !important;
 }
 
+/* Ensure decorative background glow in success section never intercepts taps/clicks */
+._success-section_tpo9n_2353::before {
+  pointer-events: none !important;
+  z-index: 0 !important;
+}
+
+
 
 
 

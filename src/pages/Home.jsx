@@ -836,11 +836,31 @@ export default function Home({ onOpenModal }) {
 
           {/* Dynamic Placement Success Stories Grid */}
           {(placementData.stories || []).length > 0 && (
-            <div style={{ maxWidth: '1240px', margin: '40px auto 0', padding: '0 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+            <div style={{ position: 'relative', zIndex: 2, maxWidth: '1240px', margin: '40px auto 0', padding: '0 24px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px 16px', marginBottom: '20px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '700', color: '#c084fc', letterSpacing: '1px' }}>RECENT PLACEMENT HIGHLIGHTS</span>
-                <Link to="/flagship/Placement" style={{ color: '#22d3ee', fontSize: '13px', fontWeight: '700', textDecoration: 'none' }}>
-                  Explore All Success Stories →
+                <Link
+                  to="/flagship/Placement"
+                  style={{
+                    position: 'relative',
+                    zIndex: 3,
+                    color: '#22d3ee',
+                    fontSize: '13px',
+                    fontWeight: '700',
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    whiteSpace: 'nowrap',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    background: 'rgba(34, 211, 238, 0.08)',
+                    border: '1px solid rgba(34, 211, 238, 0.25)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <span>Explore All Success Stories</span>
+                  <span aria-hidden="true">→</span>
                 </Link>
               </div>
               <PlacementStoriesShowcase stories={(placementData.stories || []).slice(0, 3)} compact />
