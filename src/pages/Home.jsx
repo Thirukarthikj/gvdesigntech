@@ -14,6 +14,7 @@ import {
 } from '../data/contentPersistence.js';
 import { isVideoFile, formatVideoEmbedUrl } from '../data/videoUtils.js';
 import { getVideoFromIndexedDB } from '../utils/videoStorage.js';
+import PlacementStoryCard from '../components/PlacementStoryCard.jsx';
 
 export default function Home({ onOpenModal }) {
   const [leaders, setLeaders] = useState(() => getStoredLeaders());
@@ -842,25 +843,9 @@ export default function Home({ onOpenModal }) {
                   Explore All Success Stories →
                 </Link>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 380px))', justifyContent: 'center', gap: '20px' }}>
                 {(placementData.stories || []).slice(0, 3).map((st, i) => (
-                  <div key={st.id || i} style={{ padding: '20px', background: 'linear-gradient(160deg, rgba(30, 22, 68, 0.75), rgba(6, 6, 24, 0.85))', border: '1px solid rgba(217, 70, 239, 0.3)', borderRadius: '16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                    {st.image && (
-                      <div style={{ width: '100%', height: '140px', borderRadius: '10px', overflow: 'hidden', marginBottom: '14px', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-                        <img src={st.image} alt={st.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }} />
-                      </div>
-                    )}
-                    <p style={{ fontSize: '13.5px', color: '#cbd5e1', fontStyle: 'italic', lineHeight: 1.5, marginBottom: '14px' }}>
-                      "{st.quote}"
-                    </p>
-                    <div>
-                      <h4 style={{ fontSize: '16px', fontWeight: '700', color: '#fff', margin: '0 0 2px' }}>{st.name}</h4>
-                      <div style={{ fontSize: '12.5px', color: '#22d3ee', marginBottom: '6px' }}>{st.role}</div>
-                      <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#e879f9', padding: '3px 8px', background: 'rgba(217, 70, 239, 0.15)', borderRadius: '6px' }}>
-                        Package: {st.pkg}
-                      </span>
-                    </div>
-                  </div>
+                  <PlacementStoryCard key={st.id || i} story={st} compact />
                 ))}
               </div>
             </div>

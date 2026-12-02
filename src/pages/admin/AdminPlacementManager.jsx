@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getStoredPlacements, saveStoredPlacements } from '../../data/contentPersistence.js';
 import { uploadImageToCloudinary, compressImageFile } from '../../services/cloudinaryService.js';
+import { PlacementStoryImage } from '../../components/PlacementStoryCard.jsx';
 
 export default function AdminPlacementManager() {
   const [data, setData] = useState(() => getStoredPlacements());
@@ -321,17 +322,19 @@ export default function AdminPlacementManager() {
                     flexDirection: 'column'
                   }}
                 >
-                  <div style={{ height: '180px', position: 'relative', background: '#0a0618' }}>
-                    <img
-                      src={displayImg}
-                      alt={story.name}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      onError={(e) => { e.target.src = '/assets/cad-card-mechanical.jpg'; }}
-                    />
+                  <PlacementStoryImage
+                    src={displayImg}
+                    alt={story.name}
+                    fallbackSrc="/assets/cad-card-mechanical.jpg"
+                    height="200px"
+                    borderRadius="0"
+                    border="none"
+                  >
                     <span style={{
                       position: 'absolute',
                       top: '10px',
                       right: '10px',
+                      zIndex: 2,
                       background: 'rgba(0, 0, 0, 0.8)',
                       border: '1px solid rgba(217, 70, 239, 0.6)',
                       color: '#f472b6',
@@ -342,7 +345,7 @@ export default function AdminPlacementManager() {
                     }}>
                       {story.pkg}
                     </span>
-                  </div>
+                  </PlacementStoryImage>
 
                   <div style={{ padding: '16px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <h4 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: '700', color: '#fff' }}>
@@ -651,20 +654,13 @@ export default function AdminPlacementManager() {
 
                 {storyForm.image && (
                   <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div style={{
-                      width: '90px',
-                      height: '60px',
-                      borderRadius: '8px',
-                      overflow: 'hidden',
-                      background: '#0a0618',
-                      border: '1px solid rgba(217, 70, 239, 0.4)',
-                      flexShrink: 0
-                    }}>
-                      <img
+                    <div style={{ width: '96px', flexShrink: 0 }}>
+                      <PlacementStoryImage
                         src={storyForm.image}
                         alt="Preview"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        aspectRatio="4 / 3"
+                        borderRadius="8px"
+                        border="1px solid rgba(217, 70, 239, 0.4)"
                       />
                     </div>
                     <span style={{ fontSize: '12px', color: '#4ade80' }}>
