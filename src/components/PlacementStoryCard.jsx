@@ -284,7 +284,7 @@ export default function PlacementStoryCard({ story, compact = false }) {
               fontWeight: '700'
             }}
           >
-            STUDENT TESTIMONIAL
+            STUDENT REVIEW
           </div>
           <p
             style={{
