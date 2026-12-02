@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import './PlacementStoryCard.css';
 
 /**
  * Renders a placement photo inside an aspect-locked container with a blurred
@@ -92,10 +93,13 @@ export function PlacementStoryImage({
 export default function PlacementStoryCard({ story, compact = false }) {
   if (!story) return null;
 
+  const cleanQuote = String(story.quote || '').trim().replace(/^["“]+|["”]+$/g, '');
+
   return (
     <div
       style={{
         width: '100%',
+        height: '100%',
         boxSizing: 'border-box',
         padding: compact ? '20px' : '24px',
         background: 'linear-gradient(160deg, rgba(30, 22, 68, 0.75), rgba(6, 6, 24, 0.85))',
@@ -126,7 +130,7 @@ export default function PlacementStoryCard({ story, compact = false }) {
           flex: 1
         }}
       >
-        "{story.quote}"
+        "{cleanQuote}"
       </p>
 
       <div style={{ marginTop: 'auto' }}>
@@ -169,5 +173,187 @@ export default function PlacementStoryCard({ story, compact = false }) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Displays placement stories as a responsive centered grid on desktop and as an
+ * auto-scrolling horizontal carousel (matching Recent Activities) on mobile.
+ */
+export function PlacementStoriesShowcase({ stories = [], compact = false }) {
+  const list = Array.isArray(stories) ? stories.filter(Boolean) : [];
+  const total = list.length;
+
+  // For seamless continuous loop when total > 1: [lastClone, ...list, firstClone]
+  const [trackIndex, setTrackIndex] = useState(total > 1 ? 1 : 0);
+  const [transitionEnabled, setTransitionEnabled] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
+  const touchStartX = useRef(null);
+  const touchStartY = useRef(null);
+
+  const snapSilently = (targetIndex) => {
+    setTransitionEnabled(false);
+    setTrackIndex(targetIndex);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => setTransitionEnabled(true));
+    });
+  };
+
+  useEffect(() => {
+    setTransitionEnabled(false);
+    setTrackIndex(total > 1 ? 1 : 0);
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setTransitionEnabled(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [total]);
+
+  useEffect(() => {
+    if (total <= 1 || isPaused) return undefined;
+    const timer = setTimeout(() => {
+      setTransitionEnabled(true);
+      setTrackIndex((prev) => (prev >= total + 1 ? total + 1 : prev + 1));
+    }, 4300);
+    return () => clearTimeout(timer);
+  }, [total, isPaused, trackIndex]);
+
+  useEffect(() => {
+    if (total <= 1) return undefined;
+    if (trackIndex >= total + 1) {
+      const t = setTimeout(() => snapSilently(1), 580);
+      return () => clearTimeout(t);
+    }
+    if (trackIndex <= 0) {
+      const t = setTimeout(() => snapSilently(total), 580);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [trackIndex, total]);
+
+  if (total === 0) return null;
+
+  const slides = total > 1 ? [list[total - 1], ...list, list[0]] : list;
+  const activeDot = total > 1 ? (trackIndex - 1 + total) % total : 0;
+  const activeStory = list[activeDot] || list[0];
+
+  const handleTransitionEnd = (e) => {
+    if (e.target !== e.currentTarget || total <= 1) return;
+    if (trackIndex >= total + 1) {
+      snapSilently(1);
+    } else if (trackIndex <= 0) {
+      snapSilently(total);
+    }
+  };
+
+  const goPrev = () => {
+    if (total <= 1 || trackIndex <= 0) return;
+    setTransitionEnabled(true);
+    setTrackIndex((prev) => prev - 1);
+  };
+
+  const goNext = () => {
+    if (total <= 1 || trackIndex >= total + 1) return;
+    setTransitionEnabled(true);
+    setTrackIndex((prev) => prev + 1);
+  };
+
+  const goToSlide = (idx) => {
+    if (total <= 1) return;
+    setTransitionEnabled(true);
+    setTrackIndex(idx + 1);
+  };
+
+  const handleTouchStart = (e) => {
+    setIsPaused(true);
+    if (e.touches && e.touches[0]) {
+      touchStartX.current = e.touches[0].clientX;
+      touchStartY.current = e.touches[0].clientY;
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    if (touchStartX.current !== null && e.changedTouches && e.changedTouches[0]) {
+      const dx = e.changedTouches[0].clientX - touchStartX.current;
+      const dy = e.changedTouches[0].clientY - (touchStartY.current ?? e.changedTouches[0].clientY);
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+        if (dx < 0) goNext();
+        else goPrev();
+      }
+    }
+    touchStartX.current = null;
+    touchStartY.current = null;
+    setIsPaused(false);
+  };
+
+  return (
+    <>
+      {/* Desktop Grid */}
+      <div className={`gv-placement-desktop-grid ${compact ? 'gv-placement-compact' : ''}`}>
+        {list.map((story, idx) => (
+          <PlacementStoryCard key={story.id || idx} story={story} compact={compact} />
+        ))}
+      </div>
+
+      {/* Mobile Scroll-Animated Carousel (matches Recent Activities) */}
+      <div className="gv-placement-mobile-carousel">
+        <div
+          className="gv-placement-stage"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={() => setIsPaused(false)}
+        >
+          <div
+            className={`gv-placement-track ${transitionEnabled ? 'gv-placement-track-animated' : ''}`}
+            style={{ transform: `translate3d(-${trackIndex * 100}%, 0, 0)` }}
+            onTransitionEnd={handleTransitionEnd}
+          >
+            {slides.map((story, idx) => {
+              const isActive = idx === trackIndex;
+              return (
+                <div
+                  key={`${story.id || 'story'}-${idx}`}
+                  className={`gv-placement-slide ${isActive ? 'gv-placement-slide-active' : 'gv-placement-slide-inactive'}`}
+                >
+                  <PlacementStoryCard story={story} compact={compact} />
+                </div>
+              );
+            })}
+          </div>
+
+          {total > 1 && (
+            <>
+              <button
+                type="button"
+                className={`gv-placement-nav gv-placement-nav-prev ${!activeStory?.image ? 'gv-placement-nav-centered' : ''}`}
+                onClick={goPrev}
+                aria-label="Previous Placed Student"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                className={`gv-placement-nav gv-placement-nav-next ${!activeStory?.image ? 'gv-placement-nav-centered' : ''}`}
+                onClick={goNext}
+                aria-label="Next Placed Student"
+              >
+                ›
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="gv-placement-dots">
+          {list.map((story, idx) => (
+            <button
+              key={story.id || idx}
+              type="button"
+              className={`gv-placement-dot ${idx === activeDot ? 'gv-placement-dot-active' : ''}`}
+              onClick={() => goToSlide(idx)}
+              aria-label={`View placed student ${idx + 1}`}
+            />
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

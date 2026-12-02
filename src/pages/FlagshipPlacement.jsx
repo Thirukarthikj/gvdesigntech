@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { placementStyles as G } from '../data/styles.js';
 import { getStoredPlacements, subscribeToContentUpdates } from '../data/contentPersistence.js';
-import PlacementStoryCard from '../components/PlacementStoryCard.jsx';
+import PlacementStoryCard, { PlacementStoriesShowcase } from '../components/PlacementStoryCard.jsx';
 
 export default function FlagshipPlacement({ onOpenModal }) {
   const [activeTab, setActiveTab] = useState(0);
@@ -105,11 +105,7 @@ export default function FlagshipPlacement({ onOpenModal }) {
             <h2 style={{ fontSize: '30px', fontWeight: '800', textAlign: 'center', marginBottom: '36px' }}>
               Student Success Stories
             </h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 380px))', justifyContent: 'center', gap: '24px' }}>
-              {stories.map((s, idx) => (
-                <PlacementStoryCard key={s.id || idx} story={s} />
-              ))}
-            </div>
+            <PlacementStoriesShowcase stories={stories} />
           </section>
         ) : null}
       </div>

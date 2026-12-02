@@ -14,7 +14,7 @@ import {
 } from '../data/contentPersistence.js';
 import { isVideoFile, formatVideoEmbedUrl } from '../data/videoUtils.js';
 import { getVideoFromIndexedDB } from '../utils/videoStorage.js';
-import PlacementStoryCard from '../components/PlacementStoryCard.jsx';
+import { PlacementStoriesShowcase } from '../components/PlacementStoryCard.jsx';
 
 export default function Home({ onOpenModal }) {
   const [leaders, setLeaders] = useState(() => getStoredLeaders());
@@ -843,11 +843,7 @@ export default function Home({ onOpenModal }) {
                   Explore All Success Stories →
                 </Link>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 380px))', justifyContent: 'center', gap: '20px' }}>
-                {(placementData.stories || []).slice(0, 3).map((st, i) => (
-                  <PlacementStoryCard key={st.id || i} story={st} compact />
-                ))}
-              </div>
+              <PlacementStoriesShowcase stories={(placementData.stories || []).slice(0, 3)} compact />
             </div>
           )}
         </section>
