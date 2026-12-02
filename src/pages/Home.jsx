@@ -836,7 +836,7 @@ export default function Home({ onOpenModal }) {
 
           {/* Dynamic Placement Success Stories Grid */}
           {(placementData.stories || []).length > 0 && (
-            <div style={{ position: 'relative', zIndex: 2, maxWidth: '1240px', margin: '40px auto 0', padding: '0 24px' }}>
+            <div className="gv-home-placement-wrap">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px 16px', marginBottom: '20px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '700', color: '#c084fc', letterSpacing: '1px' }}>RECENT PLACEMENT HIGHLIGHTS</span>
                 <Link
@@ -863,7 +863,7 @@ export default function Home({ onOpenModal }) {
                   <span aria-hidden="true">→</span>
                 </Link>
               </div>
-              <PlacementStoriesShowcase stories={(placementData.stories || []).slice(0, 3)} compact />
+              <PlacementStoriesShowcase stories={placementData.stories || []} variant="carousel" compact />
             </div>
           )}
         </section>
