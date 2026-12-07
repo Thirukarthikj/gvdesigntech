@@ -886,9 +886,15 @@ export default function Home({ onOpenModal }) {
               </Link>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '24px' }}>
-              {blogs.slice(0, 3).map((b, idx) => (
-                <Link to="/flagship/Blog-page" key={b.id || idx} style={{ textDecoration: 'none', borderRadius: '16px', overflow: 'hidden', background: 'linear-gradient(160deg, rgba(26, 18, 66, 0.65), rgba(4, 5, 22, 0.8))', border: '1px solid rgba(139, 92, 246, 0.28)', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s ease, border-color 0.2s ease' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '24px' }}>
+              {blogs.slice(0, 3).map((b, idx) => {
+                const articleKey = b.id || b.title || String(idx);
+                return (
+                <Link
+                  to={`/flagship/Blog-page?article=${encodeURIComponent(articleKey)}`}
+                  key={b.id || idx}
+                  style={{ textDecoration: 'none', borderRadius: '16px', overflow: 'hidden', background: 'linear-gradient(160deg, rgba(26, 18, 66, 0.65), rgba(4, 5, 22, 0.8))', border: '1px solid rgba(139, 92, 246, 0.28)', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s ease, border-color 0.2s ease' }}
+                >
                   <div style={{ height: '170px', overflow: 'hidden', position: 'relative' }}>
                     <img src={b.image || '/assets/recent-activity/ai-workshop-2.jpg'} alt={b.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { e.currentTarget.src = '/assets/recent-activity/ai-workshop-2.jpg'; }} />
                     <span style={{ position: 'absolute', top: '10px', left: '10px', padding: '3px 10px', background: 'rgba(2, 4, 18, 0.8)', border: '1px solid rgba(139,92,246,0.4)', borderRadius: '999px', fontSize: '11px', fontWeight: '700', color: '#c084fc' }}>
@@ -896,16 +902,22 @@ export default function Home({ onOpenModal }) {
                     </span>
                   </div>
                   <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                    <h3 style={{ fontSize: '17px', fontWeight: '700', lineHeight: 1.4, color: '#fff', marginBottom: '10px' }}>
+                    <h3 style={{ fontSize: '17px', fontWeight: '700', lineHeight: 1.4, color: '#fff', marginBottom: '8px' }}>
                       {b.title}
                     </h3>
-                    <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'rgba(255,255,255,0.55)' }}>
-                      <span>{b.date}</span>
-                      <span>{b.readTime}</span>
+                    {(b.excerpt || b.content) && (
+                      <p style={{ fontSize: '13.5px', lineHeight: 1.55, color: '#cbd5e1', margin: '0 0 14px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                        {b.excerpt || b.content}
+                      </p>
+                    )}
+                    <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'rgba(255,255,255,0.65)' }}>
+                      <span>{b.date} · {b.readTime}</span>
+                      <span style={{ color: '#22d3ee', fontWeight: '700' }}>Read Article →</span>
                     </div>
                   </div>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>

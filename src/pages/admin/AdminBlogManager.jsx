@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { getStoredBlogs, saveStoredBlogs } from '../../data/contentPersistence.js';
+import { getStoredBlogs, saveStoredBlogs, subscribeToContentUpdates } from '../../data/contentPersistence.js';
 import { blogCategories } from '../../data/blogs.js';
 import { uploadImageToCloudinary, compressImageFile } from '../../services/cloudinaryService.js';
 
@@ -12,6 +12,12 @@ export default function AdminBlogManager() {
   const [editingItem, setEditingItem] = useState(null);
   const [toast, setToast] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+
+  useEffect(() => {
+    return subscribeToContentUpdates(() => {
+      if (!isModalOpen) setBlogs(getStoredBlogs());
+    });
+  }, [isModalOpen]);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -286,6 +292,25 @@ export default function AdminBlogManager() {
                       📍 {post.date || 'Active'}
                     </span>
                     <div style={{ display: 'flex', gap: '8px' }}>
+                      <Link
+                        to={`/flagship/Blog-page?article=${encodeURIComponent(post.id || post.title || '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          background: 'rgba(34, 211, 238, 0.12)',
+                          border: '1px solid rgba(34, 211, 238, 0.35)',
+                          color: '#22d3ee',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: '600',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        📖 Read
+                      </Link>
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(post)}

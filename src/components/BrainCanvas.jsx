@@ -15,8 +15,8 @@ export default function BrainCanvas() {
       const size = window.innerWidth <= 480
         ? Math.min(window.innerWidth - 40, 320)
         : window.innerWidth <= 768
-        ? Math.min(window.innerWidth - 60, 420)
-        : Math.min(parent ? parent.clientWidth : 650, 650);
+          ? Math.min(window.innerWidth - 60, 420)
+          : Math.min(parent ? parent.clientWidth : 650, 650);
       canvas.width = size;
       canvas.height = size;
     };

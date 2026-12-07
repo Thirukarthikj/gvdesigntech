@@ -194,6 +194,7 @@ export default function App() {
         <Route path="/flagship/placement" element={<FlagshipPlacement onOpenModal={openModal} />} />
         <Route path="/flagship/galleryPage" element={<FlagshipGallery onOpenModal={openModal} />} />
         <Route path="/flagship/Blog-page" element={<FlagshipBlog />} />
+        <Route path="/flagship/Blog-page/:articleId" element={<FlagshipBlog />} />
         
         {/* Internships */}
         <Route path="/internship" element={<InternshipPrograms onOpenModal={openModal} />} />
@@ -275,9 +276,13 @@ export default function App() {
         <Route path="/placement" element={<Navigate to="/flagship/Placement" replace />} />
         <Route path="/placements" element={<Navigate to="/flagship/Placement" replace />} />
         <Route path="/blog" element={<Navigate to="/flagship/Blog-page" replace />} />
+        <Route path="/blog/:articleId" element={<FlagshipBlog />} />
         <Route path="/blogs" element={<Navigate to="/flagship/Blog-page" replace />} />
+        <Route path="/blogs/:articleId" element={<FlagshipBlog />} />
         <Route path="/flagship/blog" element={<Navigate to="/flagship/Blog-page" replace />} />
+        <Route path="/flagship/blog/:articleId" element={<FlagshipBlog />} />
         <Route path="/flagship/blogs" element={<Navigate to="/flagship/Blog-page" replace />} />
+        <Route path="/flagship/blogs/:articleId" element={<FlagshipBlog />} />
 
         {/* Redirect removed auth routes to Home */}
         <Route path="/Login" element={<Navigate to="/" replace />} />

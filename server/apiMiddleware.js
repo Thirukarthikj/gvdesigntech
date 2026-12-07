@@ -243,7 +243,7 @@ apiRouter.get('/blogs', async (req, res) => {
   try {
     const posts = await req.db.collection('blogs')
       .find({})
-      .sort({ createdAt: -1, id: -1, _id: -1 })
+      .sort({ order: 1, createdAt: -1, id: -1, _id: -1 })
       .toArray();
     res.json(posts);
   } catch (err) {

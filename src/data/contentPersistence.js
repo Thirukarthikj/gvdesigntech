@@ -245,6 +245,31 @@ const syncChannel = typeof window !== 'undefined' && 'BroadcastChannel' in windo
   : null;
 
 let mongoSyncTriggered = false;
+let lastBlogWriteAt = 0;
+
+/**
+ * Fetches latest published blogs directly from MongoDB without waiting for unrelated collections
+ */
+export async function refreshBlogsFromServer() {
+  if (typeof window === 'undefined') return getStoredBlogs();
+  try {
+    const res = await fetch('/api/blogs');
+    if (!res.ok) return getStoredBlogs();
+    const data = await res.json();
+    if (Array.isArray(data) && Date.now() - lastBlogWriteAt > 3000) {
+      try {
+        localStorage.setItem(BLOG_KEY, JSON.stringify(data));
+      } catch (err) {
+        console.warn('Could not cache fetched blogs to localStorage:', err.message);
+      }
+      notifyContentUpdate('blogs');
+      return data;
+    }
+  } catch (err) {
+    console.warn('Failed to fetch blogs from server:', err.message);
+  }
+  return getStoredBlogs();
+}
 
 /**
  * Synchronizes all content collections from MongoDB on startup or manual refresh
@@ -252,11 +277,24 @@ let mongoSyncTriggered = false;
 export async function syncWithMongo() {
   if (typeof window === 'undefined') return;
   try {
+    const blogsPromise = fetch('/api/blogs')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (Array.isArray(data) && Date.now() - lastBlogWriteAt > 3000) {
+          try {
+            localStorage.setItem(BLOG_KEY, JSON.stringify(data));
+          } catch {}
+          notifyContentUpdate('blogs');
+        }
+        return data;
+      })
+      .catch(() => null);
+
     const [mousRes, galRes, placeRes, blogsRes, leadRes, certRes, leadsRes, coursesRes, internRes, siteConfigRes, internApplicantsRes] = await Promise.allSettled([
       fetch('/api/mous').then(r => r.ok ? r.json() : null),
       fetch('/api/gallery').then(r => r.ok ? r.json() : null),
       fetch('/api/placements').then(r => r.ok ? r.json() : null),
-      fetch('/api/blogs').then(r => r.ok ? r.json() : null),
+      blogsPromise,
       fetch('/api/leaders').then(r => r.ok ? r.json() : null),
       fetch('/api/certificates').then(r => r.ok ? r.json() : null),
       fetch('/api/leads').then(r => r.ok ? r.json() : null),
@@ -280,7 +318,7 @@ export async function syncWithMongo() {
       localStorage.setItem(PLACEMENT_KEY, JSON.stringify(placeRes.value));
       changed = true;
     }
-    if (blogsRes.status === 'fulfilled' && Array.isArray(blogsRes.value)) {
+    if (blogsRes.status === 'fulfilled' && Array.isArray(blogsRes.value) && Date.now() - lastBlogWriteAt > 3000) {
       localStorage.setItem(BLOG_KEY, JSON.stringify(blogsRes.value));
       changed = true;
     }
@@ -541,11 +579,24 @@ export function getStoredBlogs() {
 }
 
 export function saveStoredBlogs(posts) {
+  lastBlogWriteAt = Date.now();
   try {
     localStorage.setItem(BLOG_KEY, JSON.stringify(posts));
     notifyContentUpdate('blogs');
   } catch (err) {
-    console.error('Failed to save Blogs', err);
+    console.warn('Failed to save Blogs to localStorage (quota check):', err);
+    if (err.name === 'QuotaExceededError' || err.code === 22) {
+      try {
+        const lightweight = (posts || []).map(item => ({
+          ...item,
+          image: (item.image && item.image.length > 80000) ? '/assets/recent-activity/ai-workshop-2.jpg' : item.image
+        }));
+        localStorage.setItem(BLOG_KEY, JSON.stringify(lightweight));
+        notifyContentUpdate('blogs');
+      } catch (innerErr) {
+        console.error('Fatal quota error on Blogs:', innerErr);
+      }
+    }
   }
 
   // Persist directly to MongoDB
