@@ -316,23 +316,6 @@ export default function EceCommunication({ onOpenModal }) {
                   >
                     {c.badge || 'POPULAR'}
                   </span>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: '14px',
-                      right: '14px',
-                      background: 'rgba(0, 0, 0, 0.75)',
-                      color: '#38bdf8',
-                      border: '1px solid rgba(56, 189, 248, 0.4)',
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      letterSpacing: '1px'
-                    }}
-                  >
-                    {c.tag || c.category || 'ECE'}
-                  </span>
                 </div>
 
                 {/* Card Body */}

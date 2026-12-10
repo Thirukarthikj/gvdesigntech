@@ -316,23 +316,6 @@ export default function PipingEngineering({ onOpenModal }) {
                   >
                     {c.badge || 'POPULAR'}
                   </span>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: '14px',
-                      right: '14px',
-                      background: 'rgba(0, 0, 0, 0.75)',
-                      color: '#14b8a6',
-                      border: '1px solid rgba(20, 184, 166, 0.4)',
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      letterSpacing: '1px'
-                    }}
-                  >
-                    {c.tag || c.category || 'Piping'}
-                  </span>
                 </div>
 
                 {/* Card Body */}

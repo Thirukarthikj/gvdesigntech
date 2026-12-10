@@ -301,23 +301,6 @@ export default function ComputerScience({ onOpenModal }) {
                   >
                     {c.badge || 'POPULAR'}
                   </span>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: '12px',
-                      right: '12px',
-                      background: 'rgba(0, 0, 0, 0.75)',
-                      color: '#e2e8f0',
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      letterSpacing: '0.5px',
-                      padding: '3px 8px',
-                      borderRadius: '4px',
-                      border: '1px solid rgba(255, 255, 255, 0.2)'
-                    }}
-                  >
-                    {c.tag || c.category || 'Tech'}
-                  </span>
                 </div>
 
                 <div style={{ padding: '22px 22px 24px', display: 'flex', flexDirection: 'column', flex: 1 }}>

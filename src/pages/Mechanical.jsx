@@ -226,7 +226,6 @@ export default function Mechanical({ onOpenModal }) {
                   <div className="mech-card-media">
                     <span className="mech-badge-popular">{c.badge || 'POPULAR'}</span>
                     <img className="mech-card-img" alt={c.title} src={c.image || c.img || '/assets/mech-cad.jpg'} />
-                    <span className="mech-badge-category">{c.category || c.tag || 'Mechanical'}</span>
                   </div>
                   <div className="mech-card-body">
                     <div className="mech-meta-row">

@@ -207,7 +207,6 @@ export default function CivilEngineering({ onOpenModal }) {
                   <div className="mech-card-media">
                     <span className="mech-badge-popular">{c.badge || 'POPULAR'}</span>
                     <img className="mech-card-img" alt={c.title} src={c.image || c.img || '/assets/civil-structural-design.jpg'} />
-                    <span className="civil-scale-badge">{c.scale || c.tag || '1:100'}</span>
                   </div>
                   <div className="mech-card-body">
                     <div className="mech-meta-row">
