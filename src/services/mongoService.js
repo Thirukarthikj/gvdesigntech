@@ -340,7 +340,13 @@ export async function deleteLeadInMongo(id) {
    ================================================== */
 export async function fetchCoursesFromMongo() {
   try {
-    const res = await fetch(`${API_BASE}/courses`);
+    const res = await fetch(`${API_BASE}/courses?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache'
+      }
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
@@ -353,40 +359,48 @@ export async function createCourseInMongo(course) {
   try {
     const res = await fetch(`${API_BASE}/courses`, {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(course)
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    return json;
   } catch (err) {
     console.warn('Could not create course in MongoDB:', err.message);
-    return null;
+    return { error: err.message };
   }
 }
 
 export async function updateCourseInMongo(id, course) {
   try {
-    const res = await fetch(`${API_BASE}/courses/${id}`, {
+    const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(id)}`, {
       method: 'PUT',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(course)
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    return json;
   } catch (err) {
     console.warn('Could not update course in MongoDB:', err.message);
-    return null;
+    return { error: err.message };
   }
 }
 
 export async function deleteCourseInMongo(id) {
   try {
-    const res = await fetch(`${API_BASE}/courses/${id}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      cache: 'no-store'
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    return json;
   } catch (err) {
     console.warn('Could not delete course in MongoDB:', err.message);
-    return null;
+    return { error: err.message };
   }
 }
 
@@ -394,14 +408,16 @@ export async function syncCoursesToMongo(courses) {
   try {
     const res = await fetch(`${API_BASE}/courses/sync`, {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(courses)
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+    return json;
   } catch (err) {
     console.warn('Could not sync courses to MongoDB:', err.message);
-    return null;
+    return { error: err.message };
   }
 }
 

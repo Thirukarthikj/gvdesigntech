@@ -246,6 +246,35 @@ const syncChannel = typeof window !== 'undefined' && 'BroadcastChannel' in windo
 
 let mongoSyncTriggered = false;
 let lastBlogWriteAt = 0;
+let lastCourseWriteAt = 0;
+
+export function markCourseWriteNow() {
+  lastCourseWriteAt = Date.now();
+}
+
+/**
+ * Fetches latest courses directly from MongoDB with cache-busting and without waiting for unrelated collections
+ */
+export async function refreshCoursesFromServer(force = false) {
+  if (typeof window === 'undefined') return getStoredCourses();
+  try {
+    const res = await fetch(`/api/courses?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache'
+      }
+    });
+    if (!res.ok) return getStoredCourses();
+    const data = await res.json();
+    if (Array.isArray(data) && (force || Date.now() - lastCourseWriteAt > 4000)) {
+      return cacheCoursesLocally(data);
+    }
+  } catch (err) {
+    console.warn('Failed to fetch courses from server:', err.message);
+  }
+  return getStoredCourses();
+}
 
 /**
  * Fetches latest published blogs directly from MongoDB without waiting for unrelated collections
@@ -290,6 +319,19 @@ export async function syncWithMongo() {
       })
       .catch(() => null);
 
+    const coursesPromise = fetch(`/api/courses?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' }
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (Array.isArray(data) && Date.now() - lastCourseWriteAt > 4000) {
+          cacheCoursesLocally(data);
+        }
+        return data;
+      })
+      .catch(() => null);
+
     const [mousRes, galRes, placeRes, blogsRes, leadRes, certRes, leadsRes, coursesRes, internRes, siteConfigRes, internApplicantsRes] = await Promise.allSettled([
       fetch('/api/mous').then(r => r.ok ? r.json() : null),
       fetch('/api/gallery').then(r => r.ok ? r.json() : null),
@@ -298,7 +340,7 @@ export async function syncWithMongo() {
       fetch('/api/leaders').then(r => r.ok ? r.json() : null),
       fetch('/api/certificates').then(r => r.ok ? r.json() : null),
       fetch('/api/leads').then(r => r.ok ? r.json() : null),
-      fetch('/api/courses').then(r => r.ok ? r.json() : null),
+      coursesPromise,
       fetch('/api/internship-programs').then(r => r.ok ? r.json() : null),
       fetch('/api/site-config').then(r => r.ok ? r.json() : null),
       fetch('/api/internship-applicants').then(r => r.ok ? r.json() : null)
@@ -334,9 +376,8 @@ export async function syncWithMongo() {
       localStorage.setItem('gv_admin_leads', JSON.stringify(leadsRes.value));
       changed = true;
     }
-    if (coursesRes.status === 'fulfilled' && Array.isArray(coursesRes.value)) {
-      const dedupedCourses = dedupeCourseList(coursesRes.value);
-      localStorage.setItem(COURSE_KEY, JSON.stringify(dedupedCourses));
+    if (coursesRes.status === 'fulfilled' && Array.isArray(coursesRes.value) && Date.now() - lastCourseWriteAt > 4000) {
+      cacheCoursesLocally(coursesRes.value);
       changed = true;
     }
     if (internRes.status === 'fulfilled' && Array.isArray(internRes.value) && internRes.value.length > 0) {
@@ -695,19 +736,63 @@ export function saveStoredLeaders(leaders) {
 }
 
 /* --- 7. Courses Catalog & Curriculum Persistence --- */
+function normalizeCourseItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const { img, ...rest } = item;
+  const rawImg = typeof rest.image === 'string' && rest.image.trim()
+    ? rest.image.trim()
+    : (typeof img === 'string' ? img.trim() : '');
+  const safeImg = /^(blob:|file:)/i.test(rawImg) ? '' : rawImg;
+  return {
+    ...rest,
+    image: safeImg
+  };
+}
+
 function dedupeCourseList(list) {
   if (!Array.isArray(list)) return [];
-  const seen = new Set();
-  const deduped = [];
-  for (const item of list) {
+  const byKey = new Map();
+  for (const raw of list) {
+    const item = normalizeCourseItem(raw);
     if (!item) continue;
     const key = (item.id || item._id || item.title || '').toString().trim().toLowerCase();
-    if (key && !seen.has(key)) {
-      seen.add(key);
-      deduped.push(item);
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, item);
+    } else {
+      const existingTs = Date.parse(existing.updatedAt || existing.createdAt || 0) || 0;
+      const incomingTs = Date.parse(item.updatedAt || item.createdAt || 0) || 0;
+      if (incomingTs >= existingTs) {
+        byKey.set(key, item);
+      }
     }
   }
-  return deduped.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  return Array.from(byKey.values()).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+
+export function cacheCoursesLocally(courses) {
+  const cleanCourses = dedupeCourseList(courses);
+  try {
+    localStorage.setItem(COURSE_KEY, JSON.stringify(cleanCourses));
+    notifyContentUpdate('courses');
+  } catch (err) {
+    console.error('Failed to cache Courses in localStorage:', err);
+    if (err.name === 'QuotaExceededError' || err.code === 22) {
+      try {
+        // Never strip permanent URLs (/api/images/, https://, /assets/) - only strip oversized raw base64 data URLs
+        const lightweight = cleanCourses.map(item => ({
+          ...item,
+          image: (item.image && item.image.startsWith('data:') && item.image.length > 80000) ? '' : item.image
+        }));
+        localStorage.setItem(COURSE_KEY, JSON.stringify(lightweight));
+        notifyContentUpdate('courses');
+      } catch (innerErr) {
+        console.error('Fatal quota error on Courses:', innerErr);
+      }
+    }
+  }
+  return cleanCourses;
 }
 
 export function getStoredCourses() {
@@ -728,30 +813,14 @@ export function getStoredCourses() {
 }
 
 export function saveStoredCourses(courses) {
-  const cleanCourses = dedupeCourseList(courses);
-  try {
-    localStorage.setItem(COURSE_KEY, JSON.stringify(cleanCourses));
-    notifyContentUpdate('courses');
-  } catch (err) {
-    console.error('Failed to save Courses to localStorage:', err);
-    if (err.name === 'QuotaExceededError' || err.code === 22) {
-      try {
-        const lightweight = cleanCourses.map(item => ({
-          ...item,
-          image: (item.image && item.image.length > 80000) ? '' : item.image
-        }));
-        localStorage.setItem(COURSE_KEY, JSON.stringify(lightweight));
-        notifyContentUpdate('courses');
-      } catch (innerErr) {
-        console.error('Fatal quota error on Courses:', innerErr);
-      }
-    }
-  }
+  lastCourseWriteAt = Date.now();
+  const cleanCourses = cacheCoursesLocally(courses);
 
   // Persist directly to MongoDB
   try {
     fetch('/api/courses/sync', {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cleanCourses)
     }).catch(e => console.warn('MongoDB Courses sync:', e.message));
@@ -760,6 +829,15 @@ export function saveStoredCourses(courses) {
   // Non-blocking background cloud sync
   try {
     syncToFirestore('courses', cleanCourses);
+  } catch {
+    // ignore
+  }
+  return cleanCourses;
+}
+
+export function syncCoursesFirestoreSnapshot(courses) {
+  try {
+    syncToFirestore('courses', dedupeCourseList(courses));
   } catch {
     // ignore
   }

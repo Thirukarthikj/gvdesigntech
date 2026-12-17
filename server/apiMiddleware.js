@@ -469,22 +469,62 @@ apiRouter.delete('/leads/:id', async (req, res) => {
 /* ==========================================
    8. Courses & Curriculum Collection
    ========================================== */
-apiRouter.get('/courses', async (req, res) => {
-  try {
-    const list = await req.db.collection('courses')
-      .find({})
-      .sort({ order: 1, createdAt: -1, _id: -1 })
-      .toArray();
-    const seen = new Set();
-    const deduped = [];
-    for (const item of list) {
-      const key = (item.id || item.title || '').toString().trim().toLowerCase();
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        deduped.push(item);
+function setNoCacheHeaders(res) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+}
+
+function isTemporaryLocalUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim().toLowerCase();
+  return trimmed.startsWith('blob:') || trimmed.startsWith('file:');
+}
+
+function normalizeCourseDoc(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const { img, ...rest } = doc;
+  const rawImage = typeof rest.image === 'string' && rest.image.trim()
+    ? rest.image.trim()
+    : (typeof img === 'string' ? img.trim() : '');
+  const cleanImage = isTemporaryLocalUrl(rawImage) ? '' : rawImage;
+  return {
+    ...rest,
+    id: rest.id || (rest._id ? String(rest._id) : undefined),
+    image: cleanImage
+  };
+}
+
+function dedupeNormalizedCourses(list) {
+  const byKey = new Map();
+  for (const rawItem of list || []) {
+    const item = normalizeCourseDoc(rawItem);
+    if (!item) continue;
+    const key = (item.id || item.title || '').toString().trim().toLowerCase();
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, item);
+    } else {
+      const existingTs = Date.parse(existing.updatedAt || existing.createdAt || 0) || 0;
+      const incomingTs = Date.parse(item.updatedAt || item.createdAt || 0) || 0;
+      if (incomingTs >= existingTs) {
+        byKey.set(key, item);
       }
     }
-    res.json(deduped);
+  }
+  return Array.from(byKey.values()).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+
+apiRouter.get('/courses', async (req, res) => {
+  try {
+    setNoCacheHeaders(res);
+    const list = await req.db.collection('courses')
+      .find({})
+      .sort({ order: 1, updatedAt: -1, createdAt: -1, _id: -1 })
+      .toArray();
+    res.json(dedupeNormalizedCourses(list));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -492,6 +532,7 @@ apiRouter.get('/courses', async (req, res) => {
 
 apiRouter.get('/courses/:id', async (req, res) => {
   try {
+    setNoCacheHeaders(res);
     const rawId = req.params.id;
     let course = null;
     try {
@@ -510,7 +551,7 @@ apiRouter.get('/courses/:id', async (req, res) => {
     if (!course) {
       return res.status(404).json({ error: 'Course not found' });
     }
-    res.json(course);
+    res.json(normalizeCourseDoc(course));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -518,34 +559,44 @@ apiRouter.get('/courses/:id', async (req, res) => {
 
 apiRouter.post('/courses/sync', async (req, res) => {
   try {
+    setNoCacheHeaders(res);
     const list = req.body;
-    if (Array.isArray(list)) {
-      await req.db.collection('courses').deleteMany({});
-      if (list.length > 0) {
-        const seen = new Set();
-        const deduped = [];
-        for (const item of list) {
-          const key = (item.id || item.title || '').toString().trim().toLowerCase();
-          if (key && !seen.has(key)) {
-            seen.add(key);
-            deduped.push(item);
-          }
-        }
-        const now = Date.now();
-        const cleanList = deduped.map((item, idx) => {
-          const { _id, ...clean } = item;
-          return {
-            ...clean,
-            id: clean.id || `course-${now - (idx * 1000)}`,
-            order: clean.order ?? idx,
-            createdAt: clean.createdAt || new Date(now - (idx * 1000)).toISOString(),
-            updatedAt: new Date().toISOString()
-          };
-        });
-        await req.db.collection('courses').insertMany(cleanList);
-      }
+    if (!Array.isArray(list)) {
+      return res.status(400).json({ error: 'Expected array of courses' });
     }
-    res.json({ success: true, count: list.length });
+    const existingList = await req.db.collection('courses').find({}).toArray();
+    const existingByKey = new Map();
+    for (const ex of existingList) {
+      const norm = normalizeCourseDoc(ex);
+      const k = (norm.id || norm.title || '').toString().trim().toLowerCase();
+      if (k) existingByKey.set(k, norm);
+    }
+
+    const deduped = dedupeNormalizedCourses(list);
+    const now = Date.now();
+    const cleanList = deduped.map((item, idx) => {
+      const { _id, ...clean } = item;
+      const k = (clean.id || clean.title || '').toString().trim().toLowerCase();
+      const prev = k ? existingByKey.get(k) : null;
+      const finalImage = isTemporaryLocalUrl(clean.image)
+        ? (prev?.image || '')
+        : (clean.image ?? prev?.image ?? '');
+      return {
+        ...clean,
+        image: finalImage,
+        id: clean.id || `course-${now - (idx * 1000)}`,
+        order: clean.order ?? idx,
+        createdAt: clean.createdAt || prev?.createdAt || new Date(now - (idx * 1000)).toISOString(),
+        updatedAt: clean.updatedAt || new Date().toISOString()
+      };
+    });
+
+    await req.db.collection('courses').deleteMany({});
+    if (cleanList.length > 0) {
+      await req.db.collection('courses').insertMany(cleanList);
+    }
+    const saved = await req.db.collection('courses').find({}).sort({ order: 1 }).toArray();
+    res.json({ success: true, count: saved.length, courses: dedupeNormalizedCourses(saved) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -553,15 +604,33 @@ apiRouter.post('/courses/sync', async (req, res) => {
 
 apiRouter.post('/courses', async (req, res) => {
   try {
+    setNoCacheHeaders(res);
+    const normalized = normalizeCourseDoc(req.body);
+    const { _id, ...rest } = normalized;
+    const itemId = rest.id || `course-${Date.now()}`;
     const item = {
-      ...req.body,
-      id: req.body.id || `course-${Date.now()}`,
-      order: req.body.order ?? 0,
-      createdAt: req.body.createdAt || new Date().toISOString(),
+      ...rest,
+      id: itemId,
+      order: rest.order ?? 0,
+      createdAt: rest.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+
+    const existing = await req.db.collection('courses').findOne({ id: itemId });
+    if (existing) {
+      if (!item.image && isTemporaryLocalUrl(req.body?.image)) {
+        item.image = normalizeCourseDoc(existing).image;
+      }
+      await req.db.collection('courses').updateOne(
+        { id: itemId },
+        { $set: item, $unset: { img: '' } }
+      );
+      const updatedDoc = await req.db.collection('courses').findOne({ id: itemId });
+      return res.status(200).json(normalizeCourseDoc(updatedDoc));
+    }
+
     const result = await req.db.collection('courses').insertOne(item);
-    res.status(201).json({ ...item, _id: result.insertedId });
+    res.status(201).json(normalizeCourseDoc({ ...item, _id: result.insertedId }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -569,11 +638,51 @@ apiRouter.post('/courses', async (req, res) => {
 
 apiRouter.put('/courses/:id', async (req, res) => {
   try {
+    setNoCacheHeaders(res);
     const query = buildIdQuery(req.params.id);
-    const { _id, ...updateData } = req.body;
+    const normalized = normalizeCourseDoc(req.body);
+    const { _id, ...updateData } = normalized;
+    const existing = await req.db.collection('courses').findOne(query);
+
+    if (isTemporaryLocalUrl(req.body?.image) && existing) {
+      updateData.image = normalizeCourseDoc(existing).image;
+    }
+
+    updateData.id = updateData.id || (existing?.id) || req.params.id;
     updateData.updatedAt = new Date().toISOString();
-    const result = await req.db.collection('courses').updateOne(query, { $set: updateData });
-    res.json({ success: result.modifiedCount > 0, ...updateData });
+
+    if (!existing) {
+      // Fallback: match by exact title or upsert so edits never silently no-op
+      const insertItem = {
+        ...updateData,
+        createdAt: updateData.createdAt || new Date().toISOString()
+      };
+      const result = await req.db.collection('courses').insertOne(insertItem);
+      const inserted = normalizeCourseDoc({ ...insertItem, _id: result.insertedId });
+      return res.json({ success: true, matchedCount: 1, modifiedCount: 1, course: inserted, ...inserted });
+    }
+
+    // Update all duplicates matching this ID/ObjectId and deduplicate if needed
+    const result = await req.db.collection('courses').updateMany(
+      query,
+      { $set: updateData, $unset: { img: '' } }
+    );
+    const fresh = await req.db.collection('courses').findOne({ id: updateData.id }) ||
+      await req.db.collection('courses').findOne(query);
+    if (fresh && updateData.id) {
+      await req.db.collection('courses').deleteMany({
+        id: updateData.id,
+        _id: { $ne: fresh._id }
+      }).catch(() => {});
+    }
+    const normFresh = normalizeCourseDoc(fresh);
+    res.json({
+      success: result.matchedCount > 0,
+      matchedCount: result.matchedCount,
+      modifiedCount: result.modifiedCount,
+      course: normFresh,
+      ...normFresh
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -581,9 +690,10 @@ apiRouter.put('/courses/:id', async (req, res) => {
 
 apiRouter.delete('/courses/:id', async (req, res) => {
   try {
+    setNoCacheHeaders(res);
     const query = buildIdQuery(req.params.id);
-    const result = await req.db.collection('courses').deleteOne(query);
-    res.json({ success: result.deletedCount > 0 });
+    const result = await req.db.collection('courses').deleteMany(query);
+    res.json({ success: result.deletedCount > 0, deletedCount: result.deletedCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1264,5 +1374,108 @@ apiRouter.post('/upload-video-chunk', async (req, res) => {
     res.json({ success: true, completed: true, url: publicUrl, filename: safeName });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+/* ==========================================
+   15. Permanent Image Upload & Versioned Serving
+   ========================================== */
+apiRouter.post('/upload-image', async (req, res) => {
+  try {
+    setNoCacheHeaders(res);
+    const { data, filename, mimeType, folder } = req.body || {};
+    if (!data || typeof data !== 'string') {
+      return res.status(400).json({ error: 'No image data provided.' });
+    }
+
+    let resolvedMime = mimeType || 'image/jpeg';
+    const dataUrlMatch = data.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    const base64Payload = dataUrlMatch ? dataUrlMatch[2] : data.replace(/^data:[^;]+;base64,/, '');
+    if (dataUrlMatch && dataUrlMatch[1]) {
+      resolvedMime = dataUrlMatch[1];
+    }
+
+    const buffer = Buffer.from(base64Payload, 'base64');
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'Uploaded image payload was empty or invalid.' });
+    }
+
+    const extFromMime = resolvedMime.includes('png')
+      ? '.png'
+      : (resolvedMime.includes('webp') ? '.webp' : (resolvedMime.includes('gif') ? '.gif' : '.jpg'));
+    const rawExt = path.extname(filename || '') || extFromMime;
+    const safeExt = /\.(jpe?g|png|webp|gif|avif|svg)$/i.test(rawExt) ? rawExt.toLowerCase() : extFromMime;
+    const prefix = (folder || 'course').replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'img';
+    const stamp = Date.now();
+    const rand = Math.random().toString(36).slice(2, 8);
+    const safeName = `${prefix}-${stamp}-${rand}${safeExt}`;
+
+    const db = req.db || await connectMongo();
+    if (!db) {
+      return res.status(503).json({ error: 'Database unavailable for permanent image storage.' });
+    }
+
+    await db.collection('media_images').updateOne(
+      { _id: safeName },
+      {
+        $set: {
+          _id: safeName,
+          filename: safeName,
+          mimeType: resolvedMime,
+          data: base64Payload,
+          sizeBytes: buffer.length,
+          createdAt: new Date().toISOString()
+        }
+      },
+      { upsert: true }
+    );
+
+    const verifiedDoc = await db.collection('media_images').findOne(
+      { _id: safeName },
+      { projection: { _id: 1, filename: 1 } }
+    );
+    if (!verifiedDoc) {
+      return res.status(500).json({ error: 'Failed to verify uploaded image in database.' });
+    }
+
+    const publicUrl = `/api/images/${safeName}?v=${stamp}`;
+    res.status(201).json({
+      success: true,
+      url: publicUrl,
+      filename: safeName,
+      sizeBytes: buffer.length
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.get('/images/:filename', async (req, res) => {
+  try {
+    const filename = path.basename(req.params.filename || '');
+    if (!filename) return res.status(404).send('Image not found');
+
+    const db = req.db || await connectMongo();
+    if (!db) return res.status(503).send('Database unavailable');
+
+    const doc = await db.collection('media_images').findOne({ _id: filename });
+    if (!doc || !doc.data) {
+      return res.status(404).send('Image not found');
+    }
+
+    const buffer = Buffer.from(doc.data, 'base64');
+    const cacheHeader = req.query.v
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=0, must-revalidate';
+
+    res.writeHead(200, {
+      'Content-Type': doc.mimeType || 'image/jpeg',
+      'Content-Length': buffer.length,
+      'Cache-Control': cacheHeader,
+      ETag: `"${filename}"`
+    });
+    res.end(buffer);
+  } catch (err) {
+    res.status(500).send(err.message);
   }
 });

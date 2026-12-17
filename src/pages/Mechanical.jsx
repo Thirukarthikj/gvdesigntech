@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function Mechanical({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -91,21 +90,20 @@ export default function Mechanical({ onOpenModal }) {
   const [coursesList, setCoursesList] = useState(() => filterMechCourses(getStoredCourses()));
 
   useEffect(() => {
-    async function loadCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCoursesList(filterMechCourses(mongoList));
-      } else {
-        setCoursesList(filterMechCourses(getStoredCourses()));
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCoursesList(filterMechCourses(list));
       }
-    }
-    loadCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCoursesList(filterMechCourses(getStoredCourses()));
+      if (active) setCoursesList(filterMechCourses(getStoredCourses()));
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const faqs = [

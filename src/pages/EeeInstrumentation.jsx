@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function EeeInstrumentation({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -88,21 +87,20 @@ export default function EeeInstrumentation({ onOpenModal }) {
   const [coursesList, setCoursesList] = useState(() => filterEeeCourses(getStoredCourses()));
 
   useEffect(() => {
-    async function loadCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCoursesList(filterEeeCourses(mongoList));
-      } else {
-        setCoursesList(filterEeeCourses(getStoredCourses()));
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCoursesList(filterEeeCourses(list));
       }
-    }
-    loadCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCoursesList(filterEeeCourses(getStoredCourses()));
+      if (active) setCoursesList(filterEeeCourses(getStoredCourses()));
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const faqs = [
@@ -277,7 +275,7 @@ export default function EeeInstrumentation({ onOpenModal }) {
               >
                 <div style={{ position: 'relative', width: '100%', height: '190px', overflow: 'hidden' }}>
                   <img
-                    src={c.img || c.image || '/assets/eee-course-plc.jpg'}
+                    src={c.image || c.img || '/assets/eee-course-plc.jpg'}
                     alt={c.title}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     onError={(e) => {

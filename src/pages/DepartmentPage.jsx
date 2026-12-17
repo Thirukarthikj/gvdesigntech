@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   getStoredCustomDepartments,
   subscribeToContentUpdates,
   courseMatchesDept,
@@ -11,7 +11,6 @@ import {
   getStoredSiteConfig,
   initialSiteConfig
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function DepartmentPage({ onOpenModal }) {
   const { deptSlug } = useParams();
@@ -25,22 +24,25 @@ export default function DepartmentPage({ onOpenModal }) {
   const phoneDigits = (contact.phone || '919655364707').replace(/[^0-9]/g, '');
   const whatsappNumber = phoneDigits.length === 10 ? `91${phoneDigits}` : (phoneDigits || '919655364707');
 
-  // Subscribe to live course updates & load from MongoDB
+  // Subscribe to live course updates & refresh read-only cache from MongoDB
   useEffect(() => {
-    async function loadMongoCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCourses(mongoList);
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCourses(list);
       }
-    }
-    loadMongoCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCourses(getStoredCourses());
-      setCustomDepts(getStoredCustomDepartments());
+      if (active) {
+        setCourses(getStoredCourses());
+        setCustomDepts(getStoredCustomDepartments());
+      }
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Compute all available departments
@@ -351,7 +353,7 @@ export default function DepartmentPage({ onOpenModal }) {
               gap: '24px'
             }}>
               {deptCourses.map((c, idx) => {
-                const displayImg = c.image || '/assets/mech-cad.jpg';
+                const displayImg = c.image || c.img || '';
 
                 return (
                   <div
@@ -386,7 +388,7 @@ export default function DepartmentPage({ onOpenModal }) {
                       overflow: 'hidden',
                       backgroundColor: '#0a081a'
                     }}>
-                      {c.image ? (
+                      {displayImg ? (
                         <img
                           src={displayImg}
                           alt={c.title}

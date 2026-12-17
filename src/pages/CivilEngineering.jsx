@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function CivilEngineering({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -72,21 +71,20 @@ export default function CivilEngineering({ onOpenModal }) {
   const [coursesList, setCoursesList] = useState(() => filterCivilCourses(getStoredCourses()));
 
   useEffect(() => {
-    async function loadCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCoursesList(filterCivilCourses(mongoList));
-      } else {
-        setCoursesList(filterCivilCourses(getStoredCourses()));
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCoursesList(filterCivilCourses(list));
       }
-    }
-    loadCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCoursesList(filterCivilCourses(getStoredCourses()));
+      if (active) setCoursesList(filterCivilCourses(getStoredCourses()));
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const faqs = [

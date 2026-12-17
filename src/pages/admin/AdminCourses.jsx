@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   getStoredCourses,
   saveStoredCourses,
+  cacheCoursesLocally,
+  refreshCoursesFromServer,
+  markCourseWriteNow,
+  syncCoursesFirestoreSnapshot,
   getStoredCustomDepartments,
   saveStoredCustomDepartments,
   subscribeToContentUpdates,
@@ -11,14 +15,23 @@ import {
   isCustomDepartment,
   slugifyDepartment
 } from '../../data/contentPersistence.js';
-import { uploadImageToCloudinary, compressImageFile } from '../../services/cloudinaryService.js';
+import { uploadImageToCloudinary, appendImageVersion } from '../../services/cloudinaryService.js';
 import {
-  fetchCoursesFromMongo,
   createCourseInMongo,
   updateCourseInMongo,
-  deleteCourseInMongo,
-  syncCoursesToMongo
+  deleteCourseInMongo
 } from '../../services/mongoService.js';
+
+function matchesCourseId(course, target) {
+  if (!course || !target) return false;
+  if (typeof target === 'string') {
+    return (Boolean(course.id) && course.id === target) || (Boolean(course._id) && String(course._id) === target);
+  }
+  return (
+    (Boolean(course.id) && Boolean(target.id) && course.id === target.id) ||
+    (Boolean(course._id) && Boolean(target._id) && String(course._id) === String(target._id))
+  );
+}
 
 export default function AdminCourses() {
   // --- Courses State ---
@@ -29,6 +42,11 @@ export default function AdminCourses() {
   const [isCourseModalOpen, setIsCourseModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [savingCourse, setSavingCourse] = useState(false);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+  const [uploadStatus, setUploadStatus] = useState({ state: 'idle', progress: 0, msg: '' });
+  const [submitError, setSubmitError] = useState('');
+  const uploadSeqRef = useRef(0);
   const [isCustomDept, setIsCustomDept] = useState(false);
   const [isNewDeptModalOpen, setIsNewDeptModalOpen] = useState(false);
   const [newDeptInput, setNewDeptInput] = useState('');
@@ -102,25 +120,26 @@ export default function AdminCourses() {
     setTimeout(() => setToast(''), 3500);
   };
 
-  // Load from MongoDB and subscribe to live updates
+  // Load latest courses from MongoDB (read-only cache refresh) and subscribe to live updates
   useEffect(() => {
-    async function loadMongoCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList)) {
-        setCourses(mongoList);
-        saveStoredCourses(mongoList);
-      } else {
-        setCourses(getStoredCourses());
+    let active = true;
+    refreshCoursesFromServer(true).then((freshList) => {
+      if (active && Array.isArray(freshList)) {
+        setCourses(freshList);
       }
-    }
-    loadMongoCourses();
-
-    const unsubscribe = subscribeToContentUpdates(() => {
-      setCourses(getStoredCourses());
-      setCustomDepts(getStoredCustomDepartments());
     });
 
-    return () => unsubscribe();
+    const unsubscribe = subscribeToContentUpdates(() => {
+      if (active) {
+        setCourses(getStoredCourses());
+        setCustomDepts(getStoredCustomDepartments());
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // --- Department Section Handlers ---
@@ -191,6 +210,9 @@ export default function AdminCourses() {
       cat = chosenDept || 'Custom Department';
     }
 
+    setImagePreviewUrl('');
+    setUploadStatus({ state: 'idle', progress: 0, msg: '' });
+    setSubmitError('');
     setCourseForm({
       title: '',
       department: isNewDept ? '' : chosenDept,
@@ -213,6 +235,9 @@ export default function AdminCourses() {
     const defaultCustomLink = isCustom ? `/department/${slugifyDepartment(course.department)}` : '/mechanical';
     setEditingCourse(course);
     setIsCustomDept(isCustom);
+    setImagePreviewUrl('');
+    setUploadStatus({ state: 'idle', progress: 0, msg: '' });
+    setSubmitError('');
     setCourseForm({
       title: course.title || '',
       department: course.department || 'Mechanical & Automobile',
@@ -232,74 +257,122 @@ export default function AdminCourses() {
 
   const handleCourseImageUpload = async (e) => {
     const file = e.target.files && e.target.files[0];
-    if (!file) return;
+    if (!file || uploadingImage) return;
 
     if (!file.type.startsWith('image/')) {
-      alert('Please upload an image file (JPG, PNG, WebP).');
+      setUploadStatus({ state: 'error', progress: 0, msg: 'Please select a valid image file (JPG, PNG, WebP).' });
+      e.target.value = '';
       return;
     }
 
+    const seq = ++uploadSeqRef.current;
+    const objectPreviewUrl = URL.createObjectURL(file);
+    setImagePreviewUrl(objectPreviewUrl);
     setUploadingImage(true);
-    try {
-      const compressedData = await compressImageFile(file);
-      setCourseForm(prev => ({ ...prev, image: compressedData }));
-      showToast('📷 Image attached! Syncing to cloud storage...');
+    setSubmitError('');
+    setUploadStatus({ state: 'uploading', progress: 10, msg: 'Uploading image to permanent storage...' });
 
-      const res = await uploadImageToCloudinary(file, { folder: 'gvdesigntech/courses' });
-      if (res && res.isCloudinary) {
-        setCourseForm(prev => ({ ...prev, image: res.url }));
-        showToast('☁️ Course image uploaded to Cloudinary CDN!');
+    try {
+      const res = await uploadImageToCloudinary(file, {
+        folder: 'gvdesigntech/courses',
+        requirePermanent: true,
+        onProgress: (pct) => {
+          if (uploadSeqRef.current === seq) {
+            setUploadStatus({ state: 'uploading', progress: pct, msg: `Uploading image... ${pct}%` });
+          }
+        }
+      });
+
+      if (uploadSeqRef.current !== seq) return;
+
+      if (res && res.success && res.url && !res.url.startsWith('blob:') && !res.url.startsWith('data:')) {
+        const versionedUrl = appendImageVersion(res.url);
+        setCourseForm(prev => ({ ...prev, image: versionedUrl }));
+        setImagePreviewUrl('');
+        const targetLabel = res.isCloudinary
+          ? 'Cloudinary CDN'
+          : (res.isServerStored ? 'Database Media Storage' : 'Firebase Cloud Storage');
+        setUploadStatus({ state: 'success', progress: 100, msg: `Uploaded to ${targetLabel}` });
+        showToast(`Course image uploaded to ${targetLabel}! Click Save to apply.`);
       } else {
-        showToast('✓ Course image attached and ready!');
+        // Upload failed: preserve previous valid courseForm.image untouched!
+        setImagePreviewUrl('');
+        setUploadStatus({
+          state: 'error',
+          progress: 0,
+          msg: res?.error || 'Image upload failed. Existing course image was kept.'
+        });
       }
     } catch (err) {
-      console.warn('Image upload fallback:', err.message);
+      if (uploadSeqRef.current === seq) {
+        setImagePreviewUrl('');
+        setUploadStatus({
+          state: 'error',
+          progress: 0,
+          msg: err.message || 'Image upload failed. Existing course image was kept.'
+        });
+      }
     } finally {
-      setUploadingImage(false);
+      URL.revokeObjectURL(objectPreviewUrl);
+      if (uploadSeqRef.current === seq) {
+        setUploadingImage(false);
+      }
+      e.target.value = '';
     }
   };
 
   const handleDeleteCourse = async (id, title) => {
     if (window.confirm(`Are you sure you want to delete course "${title}"?`)) {
-      const updated = courses.filter(c => (c.id !== id && c._id !== id));
+      markCourseWriteNow();
+      const updated = courses.filter(c => !matchesCourseId(c, id));
       setCourses(updated);
-      saveStoredCourses(updated);
-      try {
-        await deleteCourseInMongo(id);
-      } catch (e) {}
+      cacheCoursesLocally(updated);
+      const delRes = await deleteCourseInMongo(id);
+      if (!delRes || delRes.error) {
+        showToast(`Warning: DB delete reported an issue (${delRes?.error || 'offline'}). Refreshing...`);
+      }
+      const freshList = await refreshCoursesFromServer(true);
+      setCourses(freshList);
+      syncCoursesFirestoreSnapshot(freshList);
       showToast(`Deleted course "${title}"`);
     }
   };
 
-  const handleMoveCourseInSection = (courseId, direction, deptName) => {
+  const handleMoveCourseInSection = async (courseId, direction, deptName) => {
     const deptCourseList = courses.filter(c => {
       if (deptName === 'Curated Disciplines') {
         return !!(c.isDiscipline || (c.id && c.id.startsWith('course-')));
       }
       return courseMatchesDept(c, deptName);
     });
-    const currentDeptIdx = deptCourseList.findIndex(c => (c.id === courseId || c._id === courseId));
+    const currentDeptIdx = deptCourseList.findIndex(c => matchesCourseId(c, courseId));
     if (currentDeptIdx === -1) return;
     const targetDeptIdx = currentDeptIdx + direction;
     if (targetDeptIdx < 0 || targetDeptIdx >= deptCourseList.length) return;
 
     const targetCourse = deptCourseList[targetDeptIdx];
-    const mainIdx1 = courses.findIndex(c => (c.id === courseId || c._id === courseId));
-    const mainIdx2 = courses.findIndex(c => (c.id === targetCourse.id || c._id === targetCourse._id));
+    const mainIdx1 = courses.findIndex(c => matchesCourseId(c, courseId));
+    const mainIdx2 = courses.findIndex(c => matchesCourseId(c, targetCourse));
     if (mainIdx1 === -1 || mainIdx2 === -1) return;
 
     const reordered = [...courses];
     const temp = reordered[mainIdx1];
     reordered[mainIdx1] = reordered[mainIdx2];
     reordered[mainIdx2] = temp;
+    const normalizedOrder = reordered.map((c, idx) => ({ ...c, order: idx + 1 }));
 
-    setCourses(reordered);
-    saveStoredCourses(reordered);
+    markCourseWriteNow();
+    setCourses(normalizedOrder);
+    saveStoredCourses(normalizedOrder);
     showToast(`Reordered "${temp.title}" in ${deptName}`);
   };
 
   const handleCourseSubmit = async (e) => {
     e.preventDefault();
+    if (uploadingImage) {
+      setSubmitError('Please wait until the image upload completes before saving.');
+      return;
+    }
     if (!courseForm.title.trim()) {
       alert('Please enter a course title');
       return;
@@ -309,6 +382,15 @@ export default function AdminCourses() {
       alert('Please specify a department');
       return;
     }
+
+    const cleanImage = (courseForm.image || '').trim();
+    if (/^(blob:|file:|data:)/i.test(cleanImage)) {
+      setSubmitError('Temporary local or raw data image URLs cannot be saved. Please re-upload or wait for cloud storage.');
+      return;
+    }
+
+    setSavingCourse(true);
+    setSubmitError('');
 
     // If custom department, register into customDepts so its section is permanent!
     const isCustom = isCustomDepartment(enteredDept);
@@ -324,50 +406,84 @@ export default function AdminCourses() {
       ? courseForm.link
       : (isCustom ? `/department/${slugifyDepartment(enteredDept)}` : (courseForm.link || '/mechanical'));
 
-    if (editingCourse) {
-      const targetId = editingCourse.id || editingCourse._id;
-      const updatedCourse = {
-        ...editingCourse,
-        ...courseForm,
-        department: enteredDept,
-        link: finalLink,
-        category: isCustom ? (courseForm.category || enteredDept) : (courseForm.category || 'Engineering'),
-        updatedAt: new Date().toISOString()
-      };
-      const updated = courses.map(c => {
-        if ((editingCourse.id && c.id === editingCourse.id) || (editingCourse._id && c._id === editingCourse._id)) {
-          return updatedCourse;
-        }
-        return c;
-      });
-      setCourses(updated);
-      saveStoredCourses(updated);
-      try {
-        await updateCourseInMongo(targetId, updatedCourse);
-        await syncCoursesToMongo(updated);
-      } catch (err) {}
-      showToast(`Updated course "${courseForm.title}" in section "${enteredDept}"`);
-    } else {
-      const newEntry = {
-        ...courseForm,
-        department: enteredDept,
-        link: finalLink,
-        category: isCustom ? (courseForm.category || enteredDept) : (courseForm.category || 'Engineering'),
-        id: `course-${Date.now()}`,
-        order: courses.length + 1,
-        createdAt: new Date().toISOString()
-      };
-      const updated = [newEntry, ...courses];
-      setCourses(updated);
-      saveStoredCourses(updated);
-      try {
-        await createCourseInMongo(newEntry);
-        await syncCoursesToMongo(updated);
-      } catch (err) {}
-      showToast(`Added new course "${courseForm.title}" to section "${enteredDept}"!`);
-    }
+    try {
+      markCourseWriteNow();
 
-    setIsCourseModalOpen(false);
+      if (editingCourse) {
+        const targetId = editingCourse.id || editingCourse._id;
+        const { img: _legacyImg, _id: _mongoId, ...baseFields } = editingCourse;
+        const existingImage = editingCourse.image || editingCourse.img || '';
+        const finalImage = (cleanImage && cleanImage !== existingImage)
+          ? appendImageVersion(cleanImage)
+          : cleanImage;
+
+        const updatedCourse = {
+          ...baseFields,
+          ...courseForm,
+          id: targetId,
+          department: enteredDept,
+          link: finalLink,
+          image: finalImage,
+          category: isCustom ? (courseForm.category || enteredDept) : (courseForm.category || 'Engineering'),
+          updatedAt: new Date().toISOString()
+        };
+
+        const dbRes = await updateCourseInMongo(targetId, updatedCourse);
+        if (!dbRes || dbRes.error) {
+          throw new Error(dbRes?.error || 'Failed to update course in database.');
+        }
+
+        const savedDoc = dbRes.course || dbRes;
+        if (finalImage && savedDoc.image !== finalImage) {
+          throw new Error('Database verification mismatch: saved image URL did not match uploaded image.');
+        }
+
+        const verifiedList = await refreshCoursesFromServer(true);
+        const verifiedCourse = verifiedList.find(c => matchesCourseId(c, targetId) || matchesCourseId(c, editingCourse));
+        if (finalImage && verifiedCourse && verifiedCourse.image !== finalImage) {
+          throw new Error(`Database fetch verification failed: expected "${finalImage}", got "${verifiedCourse.image}".`);
+        }
+
+        setCourses(verifiedList);
+        syncCoursesFirestoreSnapshot(verifiedList);
+        showToast(`Updated course "${courseForm.title}" and verified image persistence!`);
+      } else {
+        const newId = `course-${Date.now()}`;
+        const minOrder = courses.reduce((min, item) => Math.min(min, item.order ?? 1), 1);
+        const finalImage = cleanImage ? appendImageVersion(cleanImage) : '';
+        const newEntry = {
+          ...courseForm,
+          id: newId,
+          department: enteredDept,
+          link: finalLink,
+          image: finalImage,
+          category: isCustom ? (courseForm.category || enteredDept) : (courseForm.category || 'Engineering'),
+          order: minOrder - 1,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+
+        const dbRes = await createCourseInMongo(newEntry);
+        if (!dbRes || dbRes.error) {
+          throw new Error(dbRes?.error || 'Failed to save new course in database.');
+        }
+
+        if (finalImage && dbRes.image !== finalImage) {
+          throw new Error('Database verification mismatch on created course image.');
+        }
+
+        const verifiedList = await refreshCoursesFromServer(true);
+        setCourses(verifiedList);
+        syncCoursesFirestoreSnapshot(verifiedList);
+        showToast(`Published course "${courseForm.title}" with verified image persistence!`);
+      }
+
+      setIsCourseModalOpen(false);
+    } catch (err) {
+      setSubmitError(err.message || 'Database save failed. Existing course data was preserved.');
+    } finally {
+      setSavingCourse(false);
+    }
   };
 
   // Department link mapper helper
@@ -953,7 +1069,7 @@ export default function AdminCourses() {
                     gap: '18px'
                   }}>
                     {visibleCourses.map((c, idx) => {
-                      const displayImg = c.image || '/assets/mech-cad.jpg';
+                      const displayImg = c.image || c.img || '';
                       const isFirst = idx === 0;
                       const isLast = idx === visibleCourses.length - 1;
 
@@ -990,7 +1106,7 @@ export default function AdminCourses() {
                             overflow: 'hidden',
                             backgroundColor: '#0a081a'
                           }}>
-                            {c.image ? (
+                            {displayImg ? (
                               <img
                                 src={displayImg}
                                 alt={c.title}
@@ -1600,13 +1716,14 @@ export default function AdminCourses() {
               <div className="admin-form-group">
                 <label className="admin-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Course Thumbnail / Media</span>
-                  <span style={{ fontSize: '12px', color: '#34d399' }}>Cloudinary &amp; Local Auto-Compress</span>
+                  <span style={{ fontSize: '12px', color: '#34d399' }}>Permanent Cloud / DB Storage</span>
                 </label>
 
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '8px' }}>
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={uploadingImage || savingCourse}
                     onChange={handleCourseImageUpload}
                     style={{
                       fontSize: '13px',
@@ -1615,51 +1732,79 @@ export default function AdminCourses() {
                       padding: '8px 12px',
                       borderRadius: '8px',
                       border: '1px solid rgba(255, 255, 255, 0.1)',
-                      cursor: 'pointer',
+                      cursor: uploadingImage || savingCourse ? 'not-allowed' : 'pointer',
                       flex: 1
                     }}
                   />
-                  {uploadingImage && <span style={{ fontSize: '13px', color: '#c084fc' }}>Uploading...</span>}
+                  {uploadingImage && <span style={{ fontSize: '13px', color: '#c084fc', fontWeight: '600' }}>Uploading {uploadStatus.progress}%</span>}
                 </div>
 
-                {courseForm.image && (
-                  <div style={{ position: 'relative', width: '120px', height: '70px', borderRadius: '8px', overflow: 'hidden', border: '1px solid rgba(139, 92, 246, 0.4)', marginTop: '8px' }}>
+                {uploadStatus.state === 'uploading' && (
+                  <div style={{ marginBottom: '8px' }}>
+                    <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '999px', overflow: 'hidden', marginBottom: '4px' }}>
+                      <div style={{ width: `${uploadStatus.progress}%`, height: '100%', background: 'linear-gradient(90deg, #8b5cf6, #22d3ee)', transition: 'width 0.25s ease' }} />
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#c084fc' }}>{uploadStatus.msg}</div>
+                  </div>
+                )}
+                {uploadStatus.state === 'success' && (
+                  <div style={{ fontSize: '12px', color: '#34d399', marginBottom: '8px', fontWeight: '600' }}>✓ {uploadStatus.msg}</div>
+                )}
+                {uploadStatus.state === 'error' && (
+                  <div style={{ fontSize: '12px', color: '#f87171', marginBottom: '8px', fontWeight: '600' }}>⚠️ {uploadStatus.msg}</div>
+                )}
+
+                {(imagePreviewUrl || courseForm.image) && (
+                  <div style={{ position: 'relative', width: '140px', height: '82px', borderRadius: '8px', overflow: 'hidden', border: '1px solid rgba(139, 92, 246, 0.4)', marginTop: '8px' }}>
                     <img
-                      src={courseForm.image}
+                      src={imagePreviewUrl || courseForm.image}
                       alt="Course Preview"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setCourseForm(prev => ({ ...prev, image: '' }))}
-                      style={{
-                        position: 'absolute',
-                        top: '2px',
-                        right: '2px',
-                        background: 'rgba(0,0,0,0.7)',
-                        color: '#ff6b6b',
-                        border: 'none',
-                        borderRadius: '50%',
-                        width: '18px',
-                        height: '18px',
-                        fontSize: '11px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}
-                      title="Remove image"
-                    >
-                      ✕
-                    </button>
+                    {!uploadingImage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImagePreviewUrl('');
+                          setCourseForm(prev => ({ ...prev, image: '' }));
+                          setUploadStatus({ state: 'idle', progress: 0, msg: '' });
+                        }}
+                        style={{
+                          position: 'absolute',
+                          top: '2px',
+                          right: '2px',
+                          background: 'rgba(0,0,0,0.7)',
+                          color: '#ff6b6b',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '18px',
+                          height: '18px',
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                        title="Remove image"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+
+              {submitError && (
+                <div style={{ padding: '10px 14px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fca5a5', fontSize: '13px', fontWeight: '600' }}>
+                  ⚠️ {submitError}
+                </div>
+              )}
 
               {/* Modal Buttons */}
               <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '24px' }}>
                 <button
                   type="button"
+                  disabled={savingCourse}
                   onClick={() => setIsCourseModalOpen(false)}
                   className="admin-btn-secondary"
                 >
@@ -1667,12 +1812,19 @@ export default function AdminCourses() {
                 </button>
                 <button
                   type="submit"
+                  disabled={uploadingImage || savingCourse}
                   className="admin-btn-primary"
                   style={{
-                    boxShadow: '0 4px 15px rgba(217, 70, 239, 0.4)'
+                    boxShadow: '0 4px 15px rgba(217, 70, 239, 0.4)',
+                    opacity: uploadingImage || savingCourse ? 0.6 : 1,
+                    cursor: uploadingImage || savingCourse ? 'not-allowed' : 'pointer'
                   }}
                 >
-                  {editingCourse ? 'Save Changes' : 'Publish Course to Website & MongoDB'}
+                  {uploadingImage
+                    ? 'Uploading Image...'
+                    : savingCourse
+                      ? 'Saving & Verifying...'
+                      : (editingCourse ? 'Save Changes' : 'Publish Course to Website & MongoDB')}
                 </button>
               </div>
             </form>

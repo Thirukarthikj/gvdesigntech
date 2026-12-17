@@ -1,4 +1,5 @@
 // Cloudinary Image Storage Service for GV DesignTech
+import { uploadToFirebaseStorage } from './firebase.js';
 
 const CLOUDINARY_STORAGE_KEY = 'gv_cloudinary_config';
 
@@ -56,24 +57,51 @@ async function computeSha1(message) {
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+export function appendImageVersion(url, version = Date.now()) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+  // Cloudinary URLs already carry an immutable /v<digits>/ version path segment
+  if (/res\.cloudinary\.com\/[^/]+\/image\/upload\/v\d+\//i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'https://localhost';
+    const parsed = new URL(trimmed, base);
+    parsed.searchParams.set('v', String(version));
+    return trimmed.startsWith('http://') || trimmed.startsWith('https://')
+      ? parsed.toString()
+      : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    const clean = trimmed.replace(/([?&])v=[^&]+(&|$)/, (_, sep, trail) => (trail ? sep : '')).replace(/[?&]$/, '');
+    return `${clean}${clean.includes('?') ? '&' : '?'}v=${version}`;
+  }
+}
+
 /**
- * Uploads a file (File object, Blob, or base64 data URL) to Cloudinary.
- * If Cloudinary is not configured or an upload error occurs, automatically falls back
- * to local base64 DataURL so user workflow is uninterrupted.
+ * Uploads an image file to Cloudinary (unsigned or signed) with automatic fallback to
+ * permanent MongoDB image storage (`/api/upload-image`) and Firebase Cloud Storage.
+ * Never returns temporary `blob:` URLs, and when `options.requirePermanent` is true,
+ * never falls back to raw base64 DataURLs if all permanent storage backends fail.
  *
  * @param {File|Blob|string} file - Image file or data URL
- * @param {Object} options - Optional parameters (e.g. folder, tags)
- * @returns {Promise<{ url: string, isCloudinary: boolean, publicId?: string, error?: string, needsConfig?: boolean }>}
+ * @param {Object} options - Optional parameters (e.g. folder, tags, onProgress, requirePermanent)
+ * @returns {Promise<{ success?: boolean, url: string, isCloudinary: boolean, isServerStored?: boolean, isFirebase?: boolean, publicId?: string, error?: string, needsConfig?: boolean }>}
  */
 export async function uploadImageToCloudinary(file, options = {}) {
   const config = getCloudinaryConfig();
+  const reportProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+  const targetFolder = options.folder || config.folder || 'gvdesigntech';
+  const targetFilename = (typeof file === 'object' && file?.name) ? file.name : 'course-image.jpg';
+  const targetMime = (typeof file === 'object' && file?.type) ? file.type : 'image/jpeg';
+
+  reportProgress(10);
 
   if (config.cloudName) {
-    const targetFolder = options.folder || config.folder || 'gvdesigntech';
-
     // Strategy A: Unsigned Upload Preset (Direct from browser without exposing secrets)
     if (config.uploadPreset) {
       try {
+        reportProgress(25);
         const endpoint = `https://api.cloudinary.com/v1_1/${config.cloudName.trim()}/image/upload`;
         const formData = new FormData();
         formData.append('file', file);
@@ -87,13 +115,18 @@ export async function uploadImageToCloudinary(file, options = {}) {
 
         if (response.ok) {
           const data = await response.json();
-          return {
-            url: data.secure_url || data.url,
-            isCloudinary: true,
-            publicId: data.public_id,
-            format: data.format,
-            bytes: data.bytes
-          };
+          const finalUrl = data.secure_url || data.url;
+          if (finalUrl) {
+            reportProgress(100);
+            return {
+              success: true,
+              url: finalUrl,
+              isCloudinary: true,
+              publicId: data.public_id,
+              format: data.format,
+              bytes: data.bytes
+            };
+          }
         }
       } catch (err) {
         console.warn('Unsigned preset upload attempt:', err.message);
@@ -103,6 +136,7 @@ export async function uploadImageToCloudinary(file, options = {}) {
     // Strategy B: Signed Upload (Using API Key and SHA-1 Signature)
     if (config.apiKey && config.apiSecret) {
       try {
+        reportProgress(40);
         const timestamp = Math.round(Date.now() / 1000);
         const params = {
           folder: targetFolder,
@@ -127,13 +161,18 @@ export async function uploadImageToCloudinary(file, options = {}) {
 
         if (response.ok) {
           const data = await response.json();
-          return {
-            url: data.secure_url || data.url,
-            isCloudinary: true,
-            publicId: data.public_id,
-            format: data.format,
-            bytes: data.bytes
-          };
+          const finalUrl = data.secure_url || data.url;
+          if (finalUrl) {
+            reportProgress(100);
+            return {
+              success: true,
+              url: finalUrl,
+              isCloudinary: true,
+              publicId: data.public_id,
+              format: data.format,
+              bytes: data.bytes
+            };
+          }
         }
       } catch (err) {
         console.warn('Signed upload attempt:', err.message);
@@ -141,9 +180,81 @@ export async function uploadImageToCloudinary(file, options = {}) {
     }
   }
 
-  // Fallback to local DataURL so user is never blocked
-  const localUrl = await fileToDataUrl(file);
+  // Strategy C: Permanent MongoDB Image Hosting (`/api/upload-image` -> `/api/images/:filename?v=...`)
+  let compressedDataUrl = '';
+  try {
+    reportProgress(60);
+    compressedDataUrl = await compressImageFile(file);
+    if (compressedDataUrl) {
+      const serverRes = await fetch('/api/upload-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data: compressedDataUrl,
+          filename: targetFilename,
+          mimeType: compressedDataUrl.startsWith('data:image/png') ? 'image/png' : targetMime,
+          folder: targetFolder
+        })
+      });
+      if (serverRes.ok) {
+        const json = await serverRes.json();
+        if (json?.success && json?.url) {
+          reportProgress(100);
+          return {
+            success: true,
+            url: json.url,
+            isCloudinary: false,
+            isServerStored: true,
+            filename: json.filename
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Server permanent image upload fallback error:', err.message);
+  }
+
+  // Strategy D: Firebase Cloud Storage Fallback (bounded timeout so slow/offline networks never hang UI)
+  if (typeof file === 'object' && file instanceof Blob) {
+    let fbTimer = null;
+    try {
+      reportProgress(80);
+      const fbRes = await Promise.race([
+        uploadToFirebaseStorage(file, targetFolder || 'courses'),
+        new Promise((_, reject) => {
+          fbTimer = setTimeout(() => reject(new Error('Firebase Storage upload timed out')), 6000);
+        })
+      ]);
+      if (fbRes?.url) {
+        reportProgress(100);
+        return {
+          success: true,
+          url: fbRes.url,
+          isCloudinary: false,
+          isFirebase: true,
+          path: fbRes.path
+        };
+      }
+    } catch (err) {
+      console.warn('Firebase Storage image upload fallback error:', err.message);
+    } finally {
+      if (fbTimer) clearTimeout(fbTimer);
+    }
+  }
+
+  if (options.requirePermanent) {
+    return {
+      success: false,
+      url: '',
+      isCloudinary: false,
+      error: 'Could not upload image to Cloudinary, backend database, or Firebase Storage. Existing course image was preserved.'
+    };
+  }
+
+  // Legacy non-strict fallback to local DataURL for non-course callers
+  const localUrl = compressedDataUrl || await fileToDataUrl(file);
   return {
+    success: Boolean(localUrl),
     url: localUrl,
     isCloudinary: false,
     needsConfig: !config.cloudName

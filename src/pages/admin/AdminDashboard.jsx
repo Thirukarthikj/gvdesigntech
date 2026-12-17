@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getStoredLeads, getStoredInternships } from '../../data/adminInitialData.js';
 import {
   getStoredCourses,
+  refreshCoursesFromServer,
   getStoredMous,
   subscribeToContentUpdates
 } from '../../data/contentPersistence.js';
@@ -31,12 +32,10 @@ export default function AdminDashboard() {
       })
       .catch(() => {});
 
-    fetch('/api/courses')
-      .then(r => (r.ok ? r.json() : null))
+    refreshCoursesFromServer(true)
       .then(data => {
         if (Array.isArray(data)) {
           setCourses(data);
-          localStorage.setItem('gv_admin_courses', JSON.stringify(data));
         }
       })
       .catch(() => {});

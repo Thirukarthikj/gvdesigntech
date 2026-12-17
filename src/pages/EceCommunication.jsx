@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function EceCommunication({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -88,21 +87,20 @@ export default function EceCommunication({ onOpenModal }) {
   const [coursesList, setCoursesList] = useState(() => filterEceCourses(getStoredCourses()));
 
   useEffect(() => {
-    async function loadCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCoursesList(filterEceCourses(mongoList));
-      } else {
-        setCoursesList(filterEceCourses(getStoredCourses()));
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCoursesList(filterEceCourses(list));
       }
-    }
-    loadCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCoursesList(filterEceCourses(getStoredCourses()));
+      if (active) setCoursesList(filterEceCourses(getStoredCourses()));
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const faqs = [
@@ -292,7 +290,7 @@ export default function EceCommunication({ onOpenModal }) {
                 {/* Card Image with badges */}
                 <div style={{ position: 'relative', width: '100%', height: '210px', background: '#0b1120', overflow: 'hidden' }}>
                   <img
-                    src={c.img || c.image || '/assets/eee-sw-proteus.jpg'}
+                    src={c.image || c.img || '/assets/eee-sw-proteus.jpg'}
                     alt={c.title}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     onError={(e) => {

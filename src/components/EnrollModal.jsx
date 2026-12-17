@@ -186,7 +186,7 @@ export default function EnrollModal({ isOpen, onClose, initialProgram = '' }) {
       // 6. Dynamically fetch the latest course details from MongoDB using course ID (or title)
       const fetchTarget = targetId || (rawTitle ? encodeURIComponent(rawTitle) : '');
       if (fetchTarget) {
-        fetch(`/api/courses/${fetchTarget}`)
+        fetch(`/api/courses/${fetchTarget}?_t=${Date.now()}`, { cache: 'no-store' })
           .then(r => r.ok ? r.json() : null)
           .then(dbCourse => {
             if (dbCourse && (dbCourse.title || dbCourse.department)) {

@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   getStoredCourses,
-  saveStoredCourses,
+  refreshCoursesFromServer,
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
-import { fetchCoursesFromMongo } from '../services/mongoService.js';
 
 export default function PipingEngineering({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -88,21 +87,20 @@ export default function PipingEngineering({ onOpenModal }) {
   const [coursesList, setCoursesList] = useState(() => filterPipingCourses(getStoredCourses()));
 
   useEffect(() => {
-    async function loadCourses() {
-      const mongoList = await fetchCoursesFromMongo();
-      if (mongoList && Array.isArray(mongoList) && mongoList.length > 0) {
-        saveStoredCourses(mongoList);
-        setCoursesList(filterPipingCourses(mongoList));
-      } else {
-        setCoursesList(filterPipingCourses(getStoredCourses()));
+    let active = true;
+    refreshCoursesFromServer(true).then((list) => {
+      if (active && Array.isArray(list)) {
+        setCoursesList(filterPipingCourses(list));
       }
-    }
-    loadCourses();
+    });
 
     const unsub = subscribeToContentUpdates(() => {
-      setCoursesList(filterPipingCourses(getStoredCourses()));
+      if (active) setCoursesList(filterPipingCourses(getStoredCourses()));
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const faqs = [
@@ -292,7 +290,7 @@ export default function PipingEngineering({ onOpenModal }) {
                 {/* Card Image with badges */}
                 <div style={{ position: 'relative', width: '100%', height: '210px', background: '#0b1120', overflow: 'hidden' }}>
                   <img
-                    src={c.img || c.image || '/assets/cad-card-mechanical.jpg'}
+                    src={c.image || c.img || '/assets/cad-card-mechanical.jpg'}
                     alt={c.title}
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     onError={(e) => {
