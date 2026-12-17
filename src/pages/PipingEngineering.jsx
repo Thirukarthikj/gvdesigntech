@@ -5,6 +5,7 @@ import {
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
+import CourseCardImage from '../components/CourseCardImage.jsx';
 
 export default function PipingEngineering({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -289,13 +290,13 @@ export default function PipingEngineering({ onOpenModal }) {
               >
                 {/* Card Image with badges */}
                 <div style={{ position: 'relative', width: '100%', height: '210px', background: '#0b1120', overflow: 'hidden' }}>
-                  <img
-                    src={c.image || c.img || '/assets/cad-card-mechanical.jpg'}
+                  <CourseCardImage
+                    src={c.image || c.img}
                     alt={c.title}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    onError={(e) => {
-                      e.target.src = '/assets/cad-card-mechanical.jpg';
-                    }}
+                    icon="🛢️"
+                    fallbackLabel={c.title}
+                    accent="rgba(20, 184, 166, 0.2)"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
                   <span
                     style={{

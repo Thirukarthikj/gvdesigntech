@@ -5,6 +5,7 @@ import {
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
+import CourseCardImage from '../components/CourseCardImage.jsx';
 
 export default function CncProgramming({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -274,10 +275,12 @@ export default function CncProgramming({ onOpenModal }) {
                 }}
               >
                 <div style={{ position: 'relative', width: '100%', height: '190px', overflow: 'hidden' }}>
-                  <img
-                    src={c.image || c.img || '/assets/cad-card-cnc.jpg'}
+                  <CourseCardImage
+                    src={c.image || c.img}
                     alt={c.title}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    icon="⚡"
+                    fallbackLabel={c.title}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
                   <span
                     style={{

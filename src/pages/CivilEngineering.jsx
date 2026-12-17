@@ -5,6 +5,7 @@ import {
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
+import CourseCardImage from '../components/CourseCardImage.jsx';
 
 export default function CivilEngineering({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -204,7 +205,13 @@ export default function CivilEngineering({ onOpenModal }) {
                 <div key={c.id || c._id} className="mech-card" onClick={() => onOpenModal && onOpenModal(c)}>
                   <div className="mech-card-media">
                     <span className="mech-badge-popular">{c.badge || 'POPULAR'}</span>
-                    <img className="mech-card-img" alt={c.title} src={c.image || c.img || '/assets/civil-structural-design.jpg'} />
+                    <CourseCardImage
+                      className="mech-card-img"
+                      src={c.image || c.img}
+                      alt={c.title}
+                      icon="🏛️"
+                      fallbackLabel={c.title}
+                    />
                   </div>
                   <div className="mech-card-body">
                     <div className="mech-meta-row">

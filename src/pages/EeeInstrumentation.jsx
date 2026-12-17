@@ -5,6 +5,7 @@ import {
   subscribeToContentUpdates,
   courseMatchesDept
 } from '../data/contentPersistence.js';
+import CourseCardImage from '../components/CourseCardImage.jsx';
 
 export default function EeeInstrumentation({ onOpenModal }) {
   const [activeFaq, setActiveFaq] = useState(null);
@@ -274,13 +275,13 @@ export default function EeeInstrumentation({ onOpenModal }) {
                 }}
               >
                 <div style={{ position: 'relative', width: '100%', height: '190px', overflow: 'hidden' }}>
-                  <img
-                    src={c.image || c.img || '/assets/eee-course-plc.jpg'}
+                  <CourseCardImage
+                    src={c.image || c.img}
                     alt={c.title}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    onError={(e) => {
-                      e.target.src = '/assets/eee-course-plc.jpg';
-                    }}
+                    icon="💡"
+                    fallbackLabel={c.title}
+                    accent="rgba(251, 191, 36, 0.2)"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
                   <span
                     style={{

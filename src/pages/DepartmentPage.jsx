@@ -11,6 +11,7 @@ import {
   getStoredSiteConfig,
   initialSiteConfig
 } from '../data/contentPersistence.js';
+import CourseCardImage from '../components/CourseCardImage.jsx';
 
 export default function DepartmentPage({ onOpenModal }) {
   const { deptSlug } = useParams();
@@ -388,34 +389,18 @@ export default function DepartmentPage({ onOpenModal }) {
                       overflow: 'hidden',
                       backgroundColor: '#0a081a'
                     }}>
-                      {displayImg ? (
-                        <img
-                          src={displayImg}
-                          alt={c.title}
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'cover'
-                          }}
-                        />
-                      ) : (
-                        <div style={{
+                      <CourseCardImage
+                        src={displayImg}
+                        alt={c.title}
+                        icon={deptIcon}
+                        fallbackLabel={`${currentDept} Track`}
+                        accent="rgba(217, 70, 239, 0.2)"
+                        style={{
                           width: '100%',
                           height: '100%',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          background: 'linear-gradient(135deg, rgba(217, 70, 239, 0.2), rgba(139, 92, 246, 0.2))',
-                          color: '#f0abfc',
-                          fontSize: '36px'
-                        }}>
-                          <span>{deptIcon}</span>
-                          <span style={{ fontSize: '13px', fontWeight: '700', marginTop: '6px', color: '#e2e8f0' }}>
-                            {currentDept} Track
-                          </span>
-                        </div>
-                      )}
+                          objectFit: 'cover'
+                        }}
+                      />
 
                       {/* Gradient Overlay */}
                       <div style={{

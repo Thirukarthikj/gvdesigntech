@@ -21,6 +21,7 @@ import {
   updateCourseInMongo,
   deleteCourseInMongo
 } from '../../services/mongoService.js';
+import CourseCardImage from '../../components/CourseCardImage.jsx';
 
 function matchesCourseId(course, target) {
   if (!course || !target) return false;
@@ -1106,34 +1107,17 @@ export default function AdminCourses() {
                             overflow: 'hidden',
                             backgroundColor: '#0a081a'
                           }}>
-                            {displayImg ? (
-                              <img
-                                src={displayImg}
-                                alt={c.title}
-                                style={{
-                                  width: '100%',
-                                  height: '100%',
-                                  objectFit: 'cover'
-                                }}
-                              />
-                            ) : (
-                              <div style={{
+                            <CourseCardImage
+                              src={displayImg}
+                              alt={c.title}
+                              icon={deptIcon}
+                              fallbackLabel={c.department || deptName}
+                              style={{
                                 width: '100%',
                                 height: '100%',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(217, 70, 239, 0.15))',
-                                color: '#c084fc',
-                                fontSize: '32px'
-                              }}>
-                                <span>{deptIcon}</span>
-                                <span style={{ fontSize: '12px', fontWeight: '700', marginTop: '6px', color: '#e2e8f0' }}>
-                                  {c.department || deptName}
-                                </span>
-                              </div>
-                            )}
+                                objectFit: 'cover'
+                              }}
+                            />
 
                             {/* Gradient Overlay */}
                             <div style={{
@@ -1716,7 +1700,7 @@ export default function AdminCourses() {
               <div className="admin-form-group">
                 <label className="admin-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Course Thumbnail / Media</span>
-                  <span style={{ fontSize: '12px', color: '#34d399' }}>Permanent Cloud / DB Storage</span>
+                  <span style={{ fontSize: '12px', color: '#34d399' }}>Admin Image Only (No Default Stock Fallback)</span>
                 </label>
 
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '8px' }}>
